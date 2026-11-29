@@ -40,12 +40,22 @@ class TimesyncAccessibilityService : AccessibilityService() {
     private var puzzleAttempts: Int = 0
     private var lastPuzzleAttemptMs: Long = 0L
     private var gotchaDeadlineElapsedMs: Long = 0L
+    private var lastT2TapElapsedMs: Long = 0L
+    private var t2PopupRetryUsed: Boolean = false
     @Volatile private var activeTargetPackage: String? = null
     @Volatile private var activeConfig: TimesyncConfig? = null
 
+    // Hindari label checkout seperti "Buat Pesanan" atau ringkasan harga:
+    // keduanya dapat muncul sebelum halaman pembayaran sungguhan.
     private val paymentKeywords = listOf(
-        "metode pembayaran", "buat pesanan", "bayar sekarang",
-        "total pembayaran", "pilih pembayaran", "rincian pembayaran", "konfirmasi pembayaran", "masukkan metode pembayaran"
+        "pilih metode pembayaran", "metode pembayaran",
+        "virtual account", "kode pembayaran", "masukkan metode pembayaran",
+        "konfirmasi pembayaran", "payment method", "payment confirmation"
+    )
+
+    private val priceChangedKeywords = listOf(
+        "harga berubah", "harga telah berubah", "perubahan harga",
+        "harga produk berubah", "price changed", "price has changed"
     )
 
     override fun onServiceConnected() {
@@ -77,21 +87,79 @@ class TimesyncAccessibilityService : AccessibilityService() {
             return
         }
 
-        // 1. Cek Auto-Stop Halaman Pembayaran
-        if (config.autoStopOnPayment && detectPaymentScreen(root)) {
-            triggerVibration(shortPulse = true)
-            stopAutomation("AUTO-STOP: PEMBAYARAN")
-            return
-        }
-
-        // Puzzle guard hanya aktif untuk Shopee ketika checkbox diaktifkan.
+        // Puzzle guard diprioritaskan agar CAPTCHA menghentikan semua antrean aksi.
         if (config.puzzleEnabled && isShopeePackage(foregroundPackage)) {
             handlePuzzleMonitoring(root)
             if (!isRunning) return
+
+            // Klik kedua pada koordinat T2 hanya setelah popup perubahan harga
+            // benar-benar terbaca, dan paling banyak satu kali per sesi.
+            if (isShopeeWarFlow(config) &&
+                !t2PopupRetryUsed &&
+                lastT2TapElapsedMs > 0L &&
+                SystemClock.elapsedRealtime() - lastT2TapElapsedMs <= 2_000L &&
+                detectPriceChangedPopup(root)
+            ) {
+                t2PopupRetryUsed = true
+                dispatchTap(config.t2X.toFloat(), config.t2Y.toFloat())
+                currentStatusText = "POPUP HARGA TERDETEKSI • DITUTUP"
+                return
+            }
+        }
+
+        if (config.autoStopOnPayment && detectPaymentScreen(root)) {
+            triggerVibration(shortPulse = true)
+            stopAutomation("AUTO-STOP: HALAMAN PEMBAYARAN")
+            return
         }
     }
 
     fun startWarSession(config: TimesyncConfig) {
+        stopAutomation("RESET")
+        if (!isConfiguredTargetForeground(config)) {
+            currentStatusText = "BUKA ${config.targetApp.displayName} TERLEBIH DAHULU"
+            return
+        }
+        val targetEpochMs = try {
+            TimeSyncManager.computeTargetEpochMs(config.targetTimeText, config.t1CorrectionMs)
+        } catch (error: IllegalArgumentException) {
+            currentStatusText = error.message ?: "FORMAT JAM TIDAK VALID"
+            return
+        }
+
+        activeTargetPackage = config.targetApp.packageName
+        activeConfig = config
+        activeSessionToken = SystemClock.elapsedRealtime()
+        isRunning = true
+        puzzleAttempts = 0
+        t2PopupRetryUsed = false
+        lastT2TapElapsedMs = 0L
+        val token = activeSessionToken
+        currentStatusText = "ARMED -> ${config.targetTimeText}"
+
+        if (isShopeeWarFlow(config)) {
+            scheduleShopeeWarWindow(config, token, targetEpochMs)
+        } else {
+            val scheduler = object : Runnable {
+                override fun run() {
+                    if (!isRunning || token != activeSessionToken) return
+                    if (!isTargetStillForeground()) return
+                    val remaining = targetEpochMs - TimeSyncManager.currentWibEpochMs()
+                    when {
+                        remaining > 50L -> handler.postDelayed(this, if (remaining > 500L) 100L else 10L)
+                        remaining > 0L -> handler.postDelayed(this, 1L)
+                        else -> {
+                            currentStatusText = "WAR EXECUTING!"
+                            runWarClickLoop(config, token)
+                        }
+                    }
+                }
+            }
+            handler.post(scheduler)
+        }
+    }
+
+    fun startGotchaSession(config: TimesyncConfig) {
         stopAutomation("RESET")
         if (!isConfiguredTargetForeground(config)) {
             currentStatusText = "BUKA ${config.targetApp.displayName} TERLEBIH DAHULU"
@@ -102,51 +170,8 @@ class TimesyncAccessibilityService : AccessibilityService() {
         activeSessionToken = SystemClock.elapsedRealtime()
         isRunning = true
         puzzleAttempts = 0
-        val token = activeSessionToken
-
-        val targetEpochMs = try {
-            TimeSyncManager.computeTargetEpochMs(config.targetTimeText, config.t1CorrectionMs)
-        } catch (error: IllegalArgumentException) {
-            currentStatusText = error.message ?: "FORMAT JAM TIDAK VALID"
-            return
-        }
-        currentStatusText = "ARMED -> ${config.targetTimeText}"
-
-        val scheduler = object : Runnable {
-            override fun run() {
-                if (!isRunning || token != activeSessionToken) return
-                if (!isTargetStillForeground()) return
-                val nowWib = TimeSyncManager.currentWibEpochMs()
-                val remaining = targetEpochMs - nowWib
-
-                when {
-                    remaining > 50L -> {
-                        val step = if (remaining > 500L) 100L else 10L
-                        handler.postDelayed(this, step)
-                    }
-                    remaining > 0L -> {
-                        handler.postDelayed(this, 1L)
-                    }
-                    else -> {
-                        currentStatusText = "WAR EXECUTING!"
-                        runWarClickLoop(config, token)
-                    }
-                }
-            }
-        }
-        handler.post(scheduler)
-    }
-
-    fun startGotchaSession(config: TimesyncConfig) {
-        stopAutomation("RESET")
-        if (!isConfiguredTargetForeground(config)) {
-            currentStatusText = "BUKA ${config.targetApp.displayName} TERLEBIH DAHULU"
-            return
-        }
-        activeTargetPackage = config.targetApp.packageName
-        activeSessionToken = SystemClock.elapsedRealtime()
-        isRunning = true
-        puzzleAttempts = 0
+        t2PopupRetryUsed = false
+        lastT2TapElapsedMs = 0L
         val token = activeSessionToken
         val maxDurationMs = config.gotchaMaxMinutes.coerceIn(1, 60) * 60_000L
         gotchaDeadlineElapsedMs = SystemClock.elapsedRealtime() + maxDurationMs
@@ -173,6 +198,58 @@ class TimesyncAccessibilityService : AccessibilityService() {
             }
         }
         handler.post(gotchaLoop)
+    }
+
+    private fun isShopeeWarFlow(config: TimesyncConfig): Boolean =
+        config.targetApp.name == "SHOPEE" && config.puzzleEnabled
+
+    /**
+     * Alur Shopee yang disepakati: T1 satu kali pada detik 00, lalu T2
+     * pada detik 00 sampai 05. Tidak ada klik kedua buta; popup harga harus
+     * terdeteksi lewat accessibility tree terlebih dahulu.
+     */
+    private fun scheduleShopeeWarWindow(config: TimesyncConfig, token: Long, targetEpochMs: Long) {
+        val delayUntilTarget = (targetEpochMs - TimeSyncManager.currentWibEpochMs()).coerceAtLeast(0L)
+        val t2Offset = config.t1ToT2DelayMs.coerceIn(30L, 900L)
+
+        handler.postDelayed({
+            if (!isRunning || token != activeSessionToken || !isTargetStillForeground()) return@postDelayed
+            currentStatusText = "WAR • T1 REFRESH"
+            dispatchTap(config.t1X.toFloat(), config.t1Y.toFloat())
+        }, delayUntilTarget)
+
+        for (second in 0..5) {
+            val offset = delayUntilTarget + second * 1_000L + t2Offset
+            handler.postDelayed({
+                if (!isRunning || token != activeSessionToken || !isTargetStillForeground()) return@postDelayed
+                currentStatusText = "WAR • T2 DETIK ${second.toString().padStart(2, '0')}"
+                lastT2TapElapsedMs = SystemClock.elapsedRealtime()
+                dispatchTap(config.t2X.toFloat(), config.t2Y.toFloat())
+            }, offset)
+        }
+
+        handler.postDelayed({
+            if (isRunning && token == activeSessionToken) {
+                stopAutomation("WAR SELESAI • T1 + T2 DETIK 00–05")
+            }
+        }, delayUntilTarget + 5_000L + t2Offset + 1_000L)
+    }
+
+    private fun detectPriceChangedPopup(root: AccessibilityNodeInfo?): Boolean {
+        if (root == null) return false
+        var found = false
+        fun walk(node: AccessibilityNodeInfo?, depth: Int) {
+            if (node == null || depth > 14 || found) return
+            val value = ((node.text?.toString() ?: "") + " " +
+                (node.contentDescription?.toString() ?: "")).lowercase()
+            if (priceChangedKeywords.any { value.contains(it) }) {
+                found = true
+                return
+            }
+            for (i in 0 until node.childCount) walk(node.getChild(i), depth + 1)
+        }
+        walk(root, 0)
+        return found
     }
 
     private fun runWarClickLoop(config: TimesyncConfig, token: Long) {
