@@ -356,7 +356,7 @@ class TimesyncAndroidE2ETest {
         )
 
         for (pkg in targetPackages) {
-            val startOffset = testScheduler.testScheduler.currentTime
+            val startOffset = testScheduler.currentTime
             val clock = object : VirtualClockSource {
                 override fun currentMs(): Long = testScheduler.currentTime - startOffset
             }
