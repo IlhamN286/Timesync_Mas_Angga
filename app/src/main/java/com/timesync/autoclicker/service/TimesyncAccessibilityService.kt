@@ -338,8 +338,49 @@ class TimesyncAccessibilityService : AccessibilityService() {
         return markerCount >= 2
     }
 
+    /**
+     * Re-check the active screen immediately before EVERY dispatched gesture.
+     * Scheduled T2 callbacks must not rely only on a previously delivered
+     * accessibility event: the checkout/payment/puzzle screen may have changed
+     * between two scheduled taps.
+     */
+    private fun guardBeforeGesture(): Boolean {
+        if (!isRunning) return false
+        val config = activeConfig ?: run {
+            stopAutomation("AUTO-STOP: KONFIGURASI SESI HILANG")
+            return false
+        }
+        val root = rootInActiveWindow ?: run {
+            stopAutomation("AUTO-STOP: JENDELA TARGET TIDAK TERSEDIA")
+            return false
+        }
+        val foregroundPackage = root.packageName?.toString()
+        if (foregroundPackage != activeTargetPackage) {
+            stopAutomation("AUTO-STOP: APLIKASI TARGET BERUBAH")
+            return false
+        }
+        if (detectPaymentScreen(root)) {
+            triggerVibration(shortPulse = true)
+            stopAutomation("AUTO-STOP: HALAMAN PEMBAYARAN")
+            return false
+        }
+        if (config.puzzleEnabled && isShopeePackage(foregroundPackage) &&
+            PuzzleSolverEngine.scanWindowForPuzzle(
+                rootNode = root,
+                fallbackStartX = 0f,
+                fallbackEndX = 0f,
+                fallbackY = 0f
+            ).detected
+        ) {
+            triggerVibration(shortPulse = false)
+            stopAutomation("PUZZLE SHOPEE TERDETEKSI - STOP TOTAL")
+            return false
+        }
+        return true
+    }
+
     private fun dispatchTap(x: Float, y: Float) {
-        if (!isRunning || !isTargetStillForeground()) return
+        if (!guardBeforeGesture()) return
         val path = Path().apply { moveTo(x, y) }
         val stroke = GestureDescription.StrokeDescription(path, 0L, 18L)
         val gesture = GestureDescription.Builder().addStroke(stroke).build()
@@ -347,7 +388,7 @@ class TimesyncAccessibilityService : AccessibilityService() {
     }
 
     private fun dispatchSwipePath(path: Path, durationMs: Long) {
-        if (!isRunning || !isTargetStillForeground()) return
+        if (!guardBeforeGesture()) return
         val stroke = GestureDescription.StrokeDescription(path, 0L, durationMs)
         val gesture = GestureDescription.Builder().addStroke(stroke).build()
         dispatchGesture(gesture, null, null)
