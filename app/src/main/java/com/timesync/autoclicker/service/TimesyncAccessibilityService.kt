@@ -102,10 +102,12 @@ class TimesyncAccessibilityService : AccessibilityService() {
         puzzleAttempts = 0
         val token = activeSessionToken
 
-        val targetEpochMs = TimeSyncManager.computeTargetEpochMs(
-            config.targetTimeText,
-            config.t1CorrectionMs
-        )
+        val targetEpochMs = try {
+            TimeSyncManager.computeTargetEpochMs(config.targetTimeText, config.t1CorrectionMs)
+        } catch (error: IllegalArgumentException) {
+            currentStatusText = error.message ?: "FORMAT JAM TIDAK VALID"
+            return
+        }
         currentStatusText = "ARMED -> ${config.targetTimeText}"
 
         val scheduler = object : Runnable {
