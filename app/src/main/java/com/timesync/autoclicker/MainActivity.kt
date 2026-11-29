@@ -96,7 +96,9 @@ class MainActivity : AppCompatActivity() {
                     prefsManager.saveConfig(updated)
                     Toast.makeText(this@MainActivity, "Waktu tersinkron dari NTP BMKG. Offset: ${formatOffset(offset)}", Toast.LENGTH_SHORT).show()
                 }.onFailure { err ->
-                    Toast.makeText(this@MainActivity, "Gagal sinkronisasi NTP BMKG: ${err.message}", Toast.LENGTH_SHORT).show()
+                    binding.tvSyncBadge.text = "SYNC GAGAL • NTP BMKG"
+                    binding.tvOffsetDetail.text = err.message ?: "Server NTP BMKG tidak dapat dijangkau."
+                    Toast.makeText(this@MainActivity, "Gagal sinkronisasi: ${err.message}", Toast.LENGTH_LONG).show()
                 }
             }
         }
