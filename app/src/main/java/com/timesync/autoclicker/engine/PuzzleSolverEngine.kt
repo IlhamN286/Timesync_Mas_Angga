@@ -71,7 +71,12 @@ object PuzzleSolverEngine {
             }
 
             for (i in 0 until node.childCount) {
-                traverse(node.getChild(i), depth + 1)
+                val child = node.getChild(i) ?: continue
+                try {
+                    traverse(child, depth + 1)
+                } finally {
+                    child.recycle()
+                }
             }
         }
 
