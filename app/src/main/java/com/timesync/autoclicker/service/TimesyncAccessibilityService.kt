@@ -48,9 +48,9 @@ class TimesyncAccessibilityService : AccessibilityService() {
     // Hindari label checkout seperti "Buat Pesanan" atau ringkasan harga:
     // keduanya dapat muncul sebelum halaman pembayaran sungguhan.
     private val paymentKeywords = listOf(
-        "pilih metode pembayaran", "metode pembayaran",
-        "virtual account", "kode pembayaran", "masukkan metode pembayaran",
-        "konfirmasi pembayaran", "payment method", "payment confirmation"
+        "virtual account", "kode pembayaran", "bayar dalam",
+        "masukkan metode pembayaran", "pembayaran berhasil",
+        "payment confirmation", "payment successful", "payment code"
     )
 
     private val priceChangedKeywords = listOf(
