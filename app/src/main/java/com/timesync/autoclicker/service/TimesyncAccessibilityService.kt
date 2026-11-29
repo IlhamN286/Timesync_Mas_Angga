@@ -99,6 +99,13 @@ class TimesyncAccessibilityService : AccessibilityService() {
             if (!isRunning) return
         }
 
+        // Payment page is always a hard stop. No payment action is automated.
+        if (detectPaymentScreen(root)) {
+            triggerVibration(shortPulse = true)
+            stopAutomation("AUTO-STOP: HALAMAN PEMBAYARAN")
+            return
+        }
+
         // Close the price-change popup with one T2 retry only after its text is
         // actually present in the accessibility tree. This is independent of Puzzle.
         if (isShopeeWarFlow(config) && !t2PopupRetryUsed && lastT2TapElapsedMs > 0L &&
@@ -111,12 +118,7 @@ class TimesyncAccessibilityService : AccessibilityService() {
             return
         }
 
-        // Payment page is always a hard stop. No payment action is automated.
-        if (detectPaymentScreen(root)) {
-            triggerVibration(shortPulse = true)
-            stopAutomation("AUTO-STOP: HALAMAN PEMBAYARAN")
-            return
-        }
+
     }
 
     fun startWarSession(config: TimesyncConfig) {
