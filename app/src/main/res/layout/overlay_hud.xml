@@ -35,6 +35,18 @@
     </LinearLayout>
 
     <Button
+        android:id="@+id/btnHudTimeAdjust"
+        android:layout_width="wrap_content"
+        android:layout_height="34dp"
+        android:layout_marginEnd="6dp"
+        android:backgroundTint="#1F6FEB"
+        android:minWidth="48dp"
+        android:paddingHorizontal="6dp"
+        android:text="JAM"
+        android:textColor="#FFFFFF"
+        android:textSize="10sp" />
+
+    <Button
         android:id="@+id/btnHudArm"
         android:layout_width="wrap_content"
         android:layout_height="34dp"
