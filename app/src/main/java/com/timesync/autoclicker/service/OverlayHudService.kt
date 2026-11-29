@@ -329,8 +329,8 @@ class OverlayHudService : Service() {
         touchTarget: View,
         rootToMove: View,
         params: WindowManager.LayoutParams,
-        onDrop: () -> Unit,
-        onTap: (() -> Unit)? = null
+        onTap: (() -> Unit)? = null,
+        onDrop: () -> Unit
     ) {
         touchTarget.setOnTouchListener(object : View.OnTouchListener {
             private var initialX = 0
