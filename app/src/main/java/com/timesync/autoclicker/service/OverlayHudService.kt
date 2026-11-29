@@ -157,7 +157,7 @@ class OverlayHudService : Service() {
             val latestConfig = prefsManager.loadConfig()
             if (!TimeSyncManager.isSyncReady) {
                 val message = "START DITOLAK • SINKRONISASI NTP BELUM BERHASIL"
-                TimesyncAccessibilityService.currentStatusText = message
+                TimesyncAccessibilityService.publishExternalStatus(message)
                 Toast.makeText(this, "Sinkronkan waktu WIB terlebih dahulu dari aplikasi utama.", Toast.LENGTH_LONG).show()
                 return@setOnClickListener
             }
