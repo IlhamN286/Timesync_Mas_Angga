@@ -42,10 +42,12 @@ object TimeSyncManager {
 
     fun computeTargetEpochMs(targetTimeText: String, correctionMs: Long): Long {
         val parts = targetTimeText.trim().split(":")
-        val hour = parts.getOrNull(0)?.toIntOrNull()?.coerceIn(0, 23) ?: 12
-        val minute = parts.getOrNull(1)?.toIntOrNull()?.coerceIn(0, 59) ?: 0
-        val second = parts.getOrNull(2)?.toIntOrNull()?.coerceIn(0, 59) ?: 0
-        val millis = parts.getOrNull(3)?.toIntOrNull()?.coerceIn(0, 999) ?: 0
+        require(parts.size == 4) { "Format jam harus HH:mm:ss:SSS" }
+        val values = parts.map { it.toIntOrNull() ?: throw IllegalArgumentException("Format jam tidak valid") }
+        val (hour, minute, second, millis) = values
+        require(hour in 0..23 && minute in 0..59 && second in 0..59 && millis in 0..999) {
+            "Jam harus berada dalam rentang HH 00-23, mm/ss 00-59, dan SSS 000-999"
+        }
 
         val nowWib = currentWibEpochMs()
         val cal = Calendar.getInstance(wibZone).apply {
@@ -56,7 +58,7 @@ object TimeSyncManager {
             set(Calendar.MILLISECOND, millis)
         }
 
-        // Jika target sudah lewat lebih dari 15 detik, arahkan ke hari berikutnya
+        // Jika target sudah lewat lebih dari 15 detik, arahkan ke hari berikutnya.
         if (cal.timeInMillis + 15_000L < nowWib) {
             cal.add(Calendar.DAY_OF_YEAR, 1)
         }
