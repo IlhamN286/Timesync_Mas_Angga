@@ -3,47 +3,51 @@ package com.timesync.autoclicker.util
 import android.os.SystemClock
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import java.net.HttpURLConnection
-import java.net.URL
+import java.net.DatagramPacket
+import java.net.DatagramSocket
+import java.net.InetAddress
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
 import java.util.TimeZone
+import kotlin.math.abs
 
+/** Shared WIB clock. Time.is is the manual comparison reference; BMKG NTP is the app sync transport. */
 object TimeSyncManager {
-    private val wibZone: TimeZone = TimeZone.getTimeZone("Asia/Jakarta")
+    const val COMPARISON_REFERENCE_URL = "https://time.is/id/Indonesia"
+    private val ntpHosts = listOf("ntp.bmkg.go.id", "time.bmkg.go.id", "jam.bmkg.go.id")
+    private const val NTP_PORT = 123
+    private const val PACKET_SIZE = 48
+    private const val NTP_EPOCH_OFFSET_SECONDS = 2_208_988_800L
+    private const val MAX_ACCEPTED_RTT_MS = 2_000L
+    private val wibZone = TimeZone.getTimeZone("Asia/Jakarta")
 
-    @Volatile
-    private var baseServerEpochMs: Long = System.currentTimeMillis()
+    private data class Sample(val offsetMs: Long, val networkDelayMs: Long)
 
-    @Volatile
-    private var baseElapsedRealtimeMs: Long = SystemClock.elapsedRealtime()
+    @Volatile private var baseServerEpochMs = System.currentTimeMillis()
+    @Volatile private var baseElapsedRealtimeMs = SystemClock.elapsedRealtime()
 
-    @Volatile
-    var lockedOffsetMs: Long = 0L
+    @Volatile var lockedOffsetMs: Long = 0L
+        private set
+    @Volatile var lastRoundTripMs: Long = -1L
+        private set
+    @Volatile var isSyncReady: Boolean = false
         private set
 
-    @Volatile
-    var isSyncReady: Boolean = false
-        private set
-
-    fun initializeWithOffset(savedOffsetMs: Long) {
+    fun initializeWithOffset(@Suppress("UNUSED_PARAMETER") savedOffsetMs: Long) {
+        // Never trust a persisted offset after process/device restart.
         isSyncReady = false
-        lockedOffsetMs = savedOffsetMs.coerceIn(-60_000L, 60_000L)
+        lockedOffsetMs = 0L
+        lastRoundTripMs = -1L
         baseElapsedRealtimeMs = SystemClock.elapsedRealtime()
-        baseServerEpochMs = System.currentTimeMillis() + lockedOffsetMs
+        baseServerEpochMs = System.currentTimeMillis()
     }
 
-    fun currentWibEpochMs(): Long {
-        val elapsedDelta = SystemClock.elapsedRealtime() - baseElapsedRealtimeMs
-        return baseServerEpochMs + elapsedDelta
-    }
+    fun currentWibEpochMs(): Long =
+        baseServerEpochMs + (SystemClock.elapsedRealtime() - baseElapsedRealtimeMs)
 
-    fun formatWib(epochMs: Long = currentWibEpochMs()): String {
-        val sdf = SimpleDateFormat("HH:mm:ss.SSS", Locale.US)
-        sdf.timeZone = wibZone
-        return sdf.format(epochMs)
-    }
+    fun formatWib(epochMs: Long = currentWibEpochMs()): String =
+        SimpleDateFormat("HH:mm:ss.SSS", Locale.US).apply { timeZone = wibZone }.format(epochMs)
 
     fun computeTargetEpochMs(targetTimeText: String, correctionMs: Long): Long {
         val parts = targetTimeText.trim().split(":")
@@ -53,7 +57,6 @@ object TimeSyncManager {
         require(hour in 0..23 && minute in 0..59 && second in 0..59 && millis in 0..999) {
             "Jam harus berada dalam rentang HH 00-23, mm/ss 00-59, dan SSS 000-999"
         }
-
         val nowWib = currentWibEpochMs()
         val cal = Calendar.getInstance(wibZone).apply {
             timeInMillis = nowWib
@@ -62,51 +65,83 @@ object TimeSyncManager {
             set(Calendar.SECOND, second)
             set(Calendar.MILLISECOND, millis)
         }
-
-        // Jika target sudah lewat lebih dari 15 detik, arahkan ke hari berikutnya.
-        if (cal.timeInMillis + 15_000L < nowWib) {
-            cal.add(Calendar.DAY_OF_YEAR, 1)
-        }
+        if (cal.timeInMillis + 15_000L < nowWib) cal.add(Calendar.DAY_OF_YEAR, 1)
         return cal.timeInMillis + correctionMs
     }
 
-    suspend fun syncWithTimeIs(): Result<Long> = withContext(Dispatchers.IO) {
+    suspend fun syncWithBmkgNtp(): Result<Long> = withContext(Dispatchers.IO) {
         runCatching {
-            data class Probe(val offsetMs: Long, val roundTripMs: Long)
-            val probes = mutableListOf<Probe>()
-            repeat(3) {
-                val t0 = SystemClock.elapsedRealtime()
-                val conn = (URL("https://time.is/id/Jakarta").openConnection() as HttpURLConnection).apply {
-                    requestMethod = "HEAD"
-                    connectTimeout = 4000
-                    readTimeout = 4000
-                    useCaches = false
-                    setRequestProperty("User-Agent", "Timesync/3.0")
-                }
-                try {
-                    conn.connect()
-                    val t1 = SystemClock.elapsedRealtime()
-                    val dateHeader = conn.getHeaderFieldDate("Date", -1L)
-                    if (dateHeader > 0L) {
-                        // HTTP Date has one-second precision; 500ms estimates the middle of that second.
-                        val estimatedServerAtResponse = dateHeader + 500L + ((t1 - t0) / 2L)
-                        val localAtResponse = System.currentTimeMillis()
-                        probes += Probe(estimatedServerAtResponse - localAtResponse, t1 - t0)
-                    }
-                } finally {
-                    conn.disconnect()
-                }
+            val samples = ntpHosts.mapNotNull { queryNtp(it) }
+                .filter { it.networkDelayMs in 0L..MAX_ACCEPTED_RTT_MS }
+            if (samples.size < 2) {
+                throw IllegalStateException("Hanya ${samples.size}/3 server NTP BMKG yang merespons. Periksa koneksi lalu coba lagi.")
             }
-            val best = probes.minByOrNull { it.roundTripMs }
-                ?: throw IllegalStateException("Server tidak memberikan header waktu yang valid")
-            if (kotlin.math.abs(best.offsetMs) > 30_000L) {
-                throw IllegalStateException("Selisih jam perangkat terlalu besar (${best.offsetMs} ms). Periksa jam dan zona waktu perangkat.")
+            val offsets = samples.map { it.offsetMs }.sorted()
+            val median = if (offsets.size % 2 == 0) {
+                (offsets[offsets.size / 2 - 1] + offsets[offsets.size / 2]) / 2L
+            } else offsets[offsets.size / 2]
+            if (abs(median) > 60_000L) {
+                throw IllegalStateException("Selisih jam perangkat terlalu besar (${median} ms). Periksa jam sistem perangkat.")
             }
-            lockedOffsetMs = best.offsetMs
-            isSyncReady = true
+            lockedOffsetMs = median
+            lastRoundTripMs = samples.minOf { it.networkDelayMs }
             baseElapsedRealtimeMs = SystemClock.elapsedRealtime()
-            baseServerEpochMs = System.currentTimeMillis() + lockedOffsetMs
-            lockedOffsetMs
+            baseServerEpochMs = System.currentTimeMillis() + median
+            isSyncReady = true
+            median
         }
+    }
+
+    private fun queryNtp(host: String): Sample? = runCatching {
+        val request = ByteArray(PACKET_SIZE)
+        request[0] = 0x23 // LI=0, VN=4, client mode
+        val t1Wall = System.currentTimeMillis()
+        val t1Mono = SystemClock.elapsedRealtime()
+        writeTimestamp(request, 40, t1Wall)
+
+        DatagramSocket().use { socket ->
+            socket.soTimeout = 1_800
+            socket.send(DatagramPacket(request, request.size, InetAddress.getByName(host), NTP_PORT))
+            val response = ByteArray(PACKET_SIZE)
+            socket.receive(DatagramPacket(response, response.size))
+            val t4Wall = System.currentTimeMillis()
+            val rtt = (SystemClock.elapsedRealtime() - t1Mono).coerceAtLeast(0L)
+            val mode = response[0].toInt() and 0x7
+            val stratum = response[1].toInt() and 0xff
+            require(mode == 4 || mode == 5) { "Mode NTP tidak valid dari $host" }
+            require(stratum in 1..15) { "Stratum NTP tidak valid dari $host" }
+            val t2 = readTimestamp(response, 32)
+            val t3 = readTimestamp(response, 40)
+            require(t2 > 0L && t3 >= t2) { "Timestamp NTP tidak valid dari $host" }
+            val serverProcessing = t3 - t2
+            val networkDelay = (rtt - serverProcessing).coerceAtLeast(0L)
+            val offset = ((t2 - t1Wall) + (t3 - t4Wall)) / 2L
+            Sample(offset, networkDelay)
+        }
+    }.getOrNull()
+
+    private fun readTimestamp(packet: ByteArray, offset: Int): Long {
+        val seconds = ((packet[offset].toLong() and 0xffL) shl 24) or
+            ((packet[offset + 1].toLong() and 0xffL) shl 16) or
+            ((packet[offset + 2].toLong() and 0xffL) shl 8) or
+            (packet[offset + 3].toLong() and 0xffL)
+        val fraction = ((packet[offset + 4].toLong() and 0xffL) shl 24) or
+            ((packet[offset + 5].toLong() and 0xffL) shl 16) or
+            ((packet[offset + 6].toLong() and 0xffL) shl 8) or
+            (packet[offset + 7].toLong() and 0xffL)
+        return (seconds - NTP_EPOCH_OFFSET_SECONDS) * 1_000L + ((fraction * 1_000L) ushr 32)
+    }
+
+    private fun writeTimestamp(packet: ByteArray, offset: Int, epochMs: Long) {
+        val seconds = epochMs / 1_000L + NTP_EPOCH_OFFSET_SECONDS
+        val fraction = ((epochMs % 1_000L) * 0x1_0000_0000L) / 1_000L
+        packet[offset] = (seconds ushr 24).toByte()
+        packet[offset + 1] = (seconds ushr 16).toByte()
+        packet[offset + 2] = (seconds ushr 8).toByte()
+        packet[offset + 3] = seconds.toByte()
+        packet[offset + 4] = (fraction ushr 24).toByte()
+        packet[offset + 5] = (fraction ushr 16).toByte()
+        packet[offset + 6] = (fraction ushr 8).toByte()
+        packet[offset + 7] = fraction.toByte()
     }
 }
