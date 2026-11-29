@@ -1,4 +1,4 @@
-name: Build Timesync v3 APK
+name: Build Timesync v3 APK and Tests
 
 on:
   push:
