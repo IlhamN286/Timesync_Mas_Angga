@@ -142,7 +142,7 @@ class MainActivity : AppCompatActivity() {
                 return@setOnClickListener
             }
             val config = collectConfigFromUi()
-            if (!config.targetTimeText.matches(Regex("\\\\d{2}:\\\\d{2}:\\\\d{2}:\\\\d{3}"))) {
+            if (!config.targetTimeText.matches(Regex("\\d{2}:\\d{2}:\\d{2}:\\d{3}"))) {
                 Toast.makeText(this, "Format jam harus HH:mm:ss:SSS", Toast.LENGTH_SHORT).show()
                 return@setOnClickListener
             }
