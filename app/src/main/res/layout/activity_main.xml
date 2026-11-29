@@ -61,7 +61,7 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="SINKRONISASI JAM WIB (HTTP DATE • PRESISI DETIK)"
+                    android:text="SINKRONISASI JAM WIB (NTP BMKG • MONOTONIC CLOCK)"
                     android:textColor="@color/text_secondary"
                     android:textSize="11sp"
                     android:textStyle="bold" />
