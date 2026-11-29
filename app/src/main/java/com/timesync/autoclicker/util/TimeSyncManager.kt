@@ -93,21 +93,24 @@ object TimeSyncManager {
     }
 
     private fun queryNtp(host: String): Sample? = runCatching {
+        val address = InetAddress.getByName(host)
         val request = ByteArray(PACKET_SIZE)
         request[0] = 0x23 // LI=0, VN=4, client mode
-        val t1Wall = System.currentTimeMillis()
-        val t1Mono = SystemClock.elapsedRealtime()
-        writeTimestamp(request, 40, t1Wall)
 
         DatagramSocket().use { socket ->
             socket.soTimeout = 1_800
-            socket.send(DatagramPacket(request, request.size, InetAddress.getByName(host), NTP_PORT))
+            val t1Wall = System.currentTimeMillis()
+            val t1Mono = SystemClock.elapsedRealtime()
+            writeTimestamp(request, 40, t1Wall)
+            socket.send(DatagramPacket(request, request.size, address, NTP_PORT))
             val response = ByteArray(PACKET_SIZE)
             socket.receive(DatagramPacket(response, response.size))
             val t4Wall = System.currentTimeMillis()
             val rtt = (SystemClock.elapsedRealtime() - t1Mono).coerceAtLeast(0L)
             val mode = response[0].toInt() and 0x7
+            val leapIndicator = (response[0].toInt() ushr 6) and 0x3
             val stratum = response[1].toInt() and 0xff
+            require(leapIndicator != 3) { "Server NTP belum tersinkron dari $host" }
             require(mode == 4 || mode == 5) { "Mode NTP tidak valid dari $host" }
             require(stratum in 1..15) { "Stratum NTP tidak valid dari $host" }
             val t2 = readTimestamp(response, 32)
