@@ -17,8 +17,11 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
 import android.widget.Button
+import android.widget.EditText
 import android.widget.TextView
 import android.widget.Toast
+import android.text.InputType
+import androidx.appcompat.app.AlertDialog
 import androidx.core.app.NotificationCompat
 import com.timesync.autoclicker.R
 import com.timesync.autoclicker.model.RunMode
@@ -119,6 +122,10 @@ class OverlayHudService : Service() {
 
         val dragHandle = hudView!!.findViewById<View>(R.id.hudDragHandle)
         attachDragListener(dragHandle, hudView!!, hudParams) {}
+
+        hudView!!.findViewById<Button>(R.id.btnHudTimeAdjust).setOnClickListener {
+            showTargetTimeEditor()
+        }
 
         hudView!!.findViewById<Button>(R.id.btnHudArm).setOnClickListener {
             val engine = TimesyncAccessibilityService.instance
@@ -223,6 +230,42 @@ class OverlayHudService : Service() {
             }
             windowManager.addView(markerT2View, t2Params)
         }
+    }
+
+    private fun showTargetTimeEditor() {
+        val current = prefsManager.loadConfig()
+        val input = EditText(this).apply {
+            inputType = InputType.TYPE_CLASS_TEXT
+            hint = "HH:mm:ss:SSS"
+            setSingleLine(true)
+            setText(current.targetTimeText)
+            setSelection(text.length)
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Atur Jam Target WAR (WIB)")
+            .setMessage("Masukkan jam target. Format: HH:mm:ss:SSS")
+            .setView(input)
+            .setNegativeButton("Batal", null)
+            .setPositiveButton("Simpan") { _, _ ->
+                val value = input.text?.toString()?.trim().orEmpty()
+                val valid = value.matches(Regex("\\d{2}:\\d{2}:\\d{2}:\\d{3}"))
+                if (!valid) {
+                    Toast.makeText(this, "Format harus HH:mm:ss:SSS", Toast.LENGTH_SHORT).show()
+                } else {
+                    val parts = value.split(":").mapNotNull { it.toIntOrNull() }
+                    val inRange = parts.size == 4 &&
+                        parts[0] in 0..23 && parts[1] in 0..59 &&
+                        parts[2] in 0..59 && parts[3] in 0..999
+                    if (!inRange) {
+                        Toast.makeText(this, "Jam target tidak valid", Toast.LENGTH_SHORT).show()
+                    } else {
+                        prefsManager.saveConfig(current.copy(targetTimeText = value))
+                        TimesyncAccessibilityService.currentStatusText = "TARGET WIB: $value"
+                        Toast.makeText(this, "Jam target diperbarui", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
+            .show()
     }
 
     private fun hideHudAndMarkers() {
