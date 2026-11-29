@@ -6,7 +6,8 @@ import com.timesync.autoclicker.model.TargetApp
 import com.timesync.autoclicker.model.TimesyncConfig
 
 class PrefsManager(context: Context) {
-    private val prefs = context.getSharedPreferences("timesync_v3_prefs", Context.MODE_PRIVATE)
+    private val appContext = context.applicationContext
+    private val prefs = appContext.getSharedPreferences("timesync_v3_prefs", Context.MODE_PRIVATE)
 
     fun saveConfig(config: TimesyncConfig) {
         prefs.edit()
@@ -61,10 +62,7 @@ class PrefsManager(context: Context) {
     }
 
     private fun contextMetrics(): Pair<Int, Int> {
-        val metrics = android.util.DisplayMetrics()
-        @Suppress("DEPRECATION")
-        (prefs.let { /* keep the preference manager independent of display APIs */ null })
-        val dm = android.content.res.Resources.getSystem().displayMetrics
+        val dm = appContext.resources.displayMetrics
         return dm.widthPixels.coerceAtLeast(2) to dm.heightPixels.coerceAtLeast(2)
     }
 
