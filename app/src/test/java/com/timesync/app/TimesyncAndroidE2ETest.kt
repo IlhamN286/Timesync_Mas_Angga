@@ -1,5 +1,6 @@
 package com.timesync.autoclicker
 
+import android.app.Application
 import android.content.Context
 import android.view.accessibility.AccessibilityNodeInfo
 import com.timesync.autoclicker.engine.PuzzleSolverEngine
@@ -83,7 +84,7 @@ class TimesyncCoreTest {
 
     @Test
     fun `configuration round trips through the active preference repository`() {
-        val context = RuntimeEnvironment.getApplication<Context>()
+        val context = RuntimeEnvironment.getApplication<Application>()
         context.getSharedPreferences("timesync_v3_prefs", Context.MODE_PRIVATE)
             .edit().clear().commit()
         val prefs = PrefsManager(context)
