@@ -45,7 +45,7 @@ class TimesyncAccessibilityService : AccessibilityService() {
 
     private val paymentKeywords = listOf(
         "metode pembayaran", "buat pesanan", "bayar sekarang",
-        "total pembayaran", "pilih pembayaran", "checkout", "rincian pembayaran"
+        "total pembayaran", "pilih pembayaran", "rincian pembayaran", "konfirmasi pembayaran", "masukkan metode pembayaran"
     )
 
     override fun onServiceConnected() {
