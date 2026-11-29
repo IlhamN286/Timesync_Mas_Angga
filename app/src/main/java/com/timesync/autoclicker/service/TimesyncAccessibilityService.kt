@@ -121,7 +121,7 @@ class TimesyncAccessibilityService : AccessibilityService() {
 
     }
 
-    fun startWarSession(config: TimesyncConfig) {
+    fun startWarSession(config: TimesyncConfig, startGotchaAfterWar: Boolean = false) {
         stopAutomation("RESET")
         if (!TimeSyncManager.isSyncReady) {
             currentStatusText = "SYNC NTP BMKG TERLEBIH DAHULU"
@@ -146,10 +146,10 @@ class TimesyncAccessibilityService : AccessibilityService() {
         t2PopupRetryUsed = false
         lastT2TapElapsedMs = 0L
         val token = activeSessionToken
-        currentStatusText = "ARMED -> ${config.targetTimeText}"
+        currentStatusText = if (startGotchaAfterWar) "WAR TERJADWAL → GOTCHA AKTIF" else "START → ${config.targetTimeText}"
 
         if (isShopeeWarFlow(config)) {
-            scheduleShopeeWarWindow(config, token, targetEpochMs)
+            scheduleShopeeWarWindow(config, token, targetEpochMs, startGotchaAfterWar)
         } else {
             val scheduler = object : Runnable {
                 override fun run() {
@@ -219,7 +219,7 @@ class TimesyncAccessibilityService : AccessibilityService() {
      * pada detik 00 sampai 05. Tidak ada klik kedua buta; popup harga harus
      * terdeteksi lewat accessibility tree terlebih dahulu.
      */
-    private fun scheduleShopeeWarWindow(config: TimesyncConfig, token: Long, targetEpochMs: Long) {
+    private fun scheduleShopeeWarWindow(config: TimesyncConfig, token: Long, targetEpochMs: Long, startGotchaAfterWar: Boolean) {
         val delayUntilTarget = (targetEpochMs - TimeSyncManager.currentWibEpochMs()).coerceAtLeast(0L)
         val t2Offset = config.t1ToT2DelayMs.coerceIn(30L, 900L)
 
@@ -241,7 +241,12 @@ class TimesyncAccessibilityService : AccessibilityService() {
 
         handler.postDelayed({
             if (isRunning && token == activeSessionToken) {
-                stopAutomation("WAR SELESAI • T1 + T2 DETIK 00–05")
+                if (startGotchaAfterWar) {
+                    currentStatusText = "WAR SELESAI • MEMULAI GOTCHA"
+                    startGotchaSession(config.copy(runMode = com.timesync.autoclicker.model.RunMode.GOTCHA))
+                } else {
+                    stopAutomation("WAR SELESAI • T1 + T2 DETIK 00–05")
+                }
             }
         }, delayUntilTarget + 5_000L + t2Offset + 1_000L)
     }
