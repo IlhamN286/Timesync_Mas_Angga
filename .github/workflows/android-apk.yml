@@ -1,6 +1,9 @@
 name: Build Timesync v3 APK
 
 on:
+  push:
+    branches:
+      - v3-complete
   workflow_dispatch:
 
 permissions:
