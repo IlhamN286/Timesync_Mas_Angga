@@ -65,8 +65,14 @@ object TimeSyncManager {
             set(Calendar.SECOND, second)
             set(Calendar.MILLISECOND, millis)
         }
-        if (cal.timeInMillis + 15_000L < nowWib) cal.add(Calendar.DAY_OF_YEAR, 1)
-        return cal.timeInMillis + correctionMs
+        // Never let a slightly-past target become an immediate unplanned WAR.
+        // Apply calibration first, then roll forward if the corrected instant has passed.
+        var targetEpochMs = cal.timeInMillis + correctionMs
+        if (targetEpochMs <= nowWib) {
+            cal.add(Calendar.DAY_OF_YEAR, 1)
+            targetEpochMs = cal.timeInMillis + correctionMs
+        }
+        return targetEpochMs
     }
 
     suspend fun syncWithBmkgNtp(): Result<Long> = withContext(Dispatchers.IO) {
