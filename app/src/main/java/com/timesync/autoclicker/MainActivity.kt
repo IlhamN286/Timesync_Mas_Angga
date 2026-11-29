@@ -70,7 +70,8 @@ class MainActivity : AppCompatActivity() {
         }
 
         binding.cbShopeePuzzle.isChecked = config.puzzleEnabled
-        binding.cbAutoStopPayment.isChecked = config.autoStopOnPayment
+        binding.cbAutoStopPayment.isChecked = true
+        binding.cbAutoStopPayment.isEnabled = false
         binding.etTargetTime.setText(config.targetTimeText)
         binding.etT1Correction.setText(config.t1CorrectionMs.toString())
         binding.etT1ToT2Delay.setText(config.t1ToT2DelayMs.toString())
@@ -180,7 +181,7 @@ class MainActivity : AppCompatActivity() {
             repeatIntervalMs = binding.etRepeatInterval.text?.toString()?.toLongOrNull() ?: 180L,
             gotchaMaxMinutes = binding.etGotchaMinutes.text?.toString()?.toIntOrNull()?.coerceIn(1, 60) ?: 10,
             puzzleEnabled = binding.cbShopeePuzzle.isChecked,
-            autoStopOnPayment = binding.cbAutoStopPayment.isChecked
+            autoStopOnPayment = true
         )
     }
 
@@ -202,9 +203,15 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun updateOffsetBadges(offsetMs: Long) {
+        if (!TimeSyncManager.isSyncReady) {
+            binding.tvSyncBadge.text = "BELUM SINKRON • NTP BMKG"
+            binding.tvOffsetDetail.text = "Tekan Sync NTP BMKG sebelum ARM. Pembanding manual: time.is/id/Indonesia."
+            return
+        }
         val formatted = formatOffset(offsetMs)
         binding.tvSyncBadge.text = "BMKG NTP • WIB • OFFSET $formatted"
-        binding.tvOffsetDetail.text = "Sinkronisasi NTP BMKG • Jam internal memakai monotonic clock. Pembanding manual: time.is/id/Indonesia."
+        binding.tvOffsetDetail.text =
+            "NTP RTT terbaik: ${TimeSyncManager.lastRoundTripMs} ms • Jadwal memakai monotonic clock. Pembanding: time.is/id/Indonesia."
     }
 
     private fun formatOffset(offsetMs: Long): String =
