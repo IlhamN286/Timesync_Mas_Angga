@@ -11,6 +11,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
@@ -367,13 +368,13 @@ class TimesyncAndroidE2ETest {
 
             val preWarmer = AndroidPreWarmer(
                 clock = clock,
-                scope = CoroutineScope(SupervisorJob() + testScheduler),
+                scope = CoroutineScope(SupervisorJob() + StandardTestDispatcher(testScheduler)),
                 offsetFetcher = { 0L }
             )
 
             val service = AndroidAccessibilityServiceE2E(
                 clock = clock,
-                scope = CoroutineScope(SupervisorJob() + testScheduler),
+                scope = CoroutineScope(SupervisorJob() + StandardTestDispatcher(testScheduler)),
                 random = Random(11),
                 foregroundPackage = { currentFg },
                 isPaymentPage = { false },
@@ -425,13 +426,13 @@ class TimesyncAndroidE2ETest {
 
         val preWarmer = AndroidPreWarmer(
             clock = virtualClock,
-            scope = CoroutineScope(SupervisorJob() + testScheduler),
+            scope = CoroutineScope(SupervisorJob() + StandardTestDispatcher(testScheduler)),
             offsetFetcher = { 0L }
         )
 
         val service = AndroidAccessibilityServiceE2E(
             clock = virtualClock,
-            scope = CoroutineScope(SupervisorJob() + testScheduler),
+            scope = CoroutineScope(SupervisorJob() + StandardTestDispatcher(testScheduler)),
             random = Random(99),
             foregroundPackage = { "com.shopee.lite.id" },
             isPaymentPage = { false },
@@ -482,7 +483,7 @@ class TimesyncAndroidE2ETest {
 
         val preWarmer = AndroidPreWarmer(
             clock = virtualClock,
-            scope = CoroutineScope(SupervisorJob() + testScheduler),
+            scope = CoroutineScope(SupervisorJob() + StandardTestDispatcher(testScheduler)),
             offsetFetcher = { url ->
                 usedUrl = url
                 0L
@@ -491,7 +492,7 @@ class TimesyncAndroidE2ETest {
 
         val service = AndroidAccessibilityServiceE2E(
             clock = virtualClock,
-            scope = CoroutineScope(SupervisorJob() + testScheduler),
+            scope = CoroutineScope(SupervisorJob() + StandardTestDispatcher(testScheduler)),
             random = Random(77),
             foregroundPackage = { activePackage },
             isPaymentPage = { paymentDetected },
