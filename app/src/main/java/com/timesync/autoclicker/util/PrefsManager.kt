@@ -36,6 +36,9 @@ class PrefsManager(context: Context) {
         val targetApp = runCatching { TargetApp.valueOf(appName) }.getOrDefault(TargetApp.SHOPEE_LITE)
         val runMode = runCatching { RunMode.valueOf(modeName) }.getOrDefault(RunMode.WAR)
 
+        val metrics = contextMetrics()
+        val screenWidth = metrics.first
+        val screenHeight = metrics.second
         return TimesyncConfig(
             targetApp = targetApp,
             runMode = runMode,
@@ -47,14 +50,22 @@ class PrefsManager(context: Context) {
             gotchaMaxMinutes = prefs.getInt("gotchaMaxMinutes", 10),
             puzzleEnabled = prefs.getBoolean("puzzleEnabled", true),
             autoStopOnPayment = prefs.getBoolean("autoStopOnPayment", true),
-            t1X = prefs.getInt("t1X", 540),
-            t1Y = prefs.getInt("t1Y", 1850),
-            t2X = prefs.getInt("t2X", 820),
-            t2Y = prefs.getInt("t2Y", 2100),
-            puzzleStartX = prefs.getInt("puzzleStartX", 240),
-            puzzleEndX = prefs.getInt("puzzleEndX", 780),
-            puzzleY = prefs.getInt("puzzleY", 1280)
+            t1X = prefs.getInt("t1X", (screenWidth * 0.50f).toInt()).coerceIn(1, screenWidth - 1),
+            t1Y = prefs.getInt("t1Y", (screenHeight * 0.78f).toInt()).coerceIn(1, screenHeight - 1),
+            t2X = prefs.getInt("t2X", (screenWidth * 0.76f).toInt()).coerceIn(1, screenWidth - 1),
+            t2Y = prefs.getInt("t2Y", (screenHeight * 0.85f).toInt()).coerceIn(1, screenHeight - 1),
+            puzzleStartX = prefs.getInt("puzzleStartX", (screenWidth * 0.22f).toInt()).coerceIn(1, screenWidth - 1),
+            puzzleEndX = prefs.getInt("puzzleEndX", (screenWidth * 0.78f).toInt()).coerceIn(1, screenWidth - 1),
+            puzzleY = prefs.getInt("puzzleY", (screenHeight * 0.58f).toInt()).coerceIn(1, screenHeight - 1)
         )
+    }
+
+    private fun contextMetrics(): Pair<Int, Int> {
+        val metrics = android.util.DisplayMetrics()
+        @Suppress("DEPRECATION")
+        (prefs.let { /* keep the preference manager independent of display APIs */ null })
+        val dm = android.content.res.Resources.getSystem().displayMetrics
+        return dm.widthPixels.coerceAtLeast(2) to dm.heightPixels.coerceAtLeast(2)
     }
 
     fun updateCoordinates(t1X: Int, t1Y: Int, t2X: Int, t2Y: Int) {
