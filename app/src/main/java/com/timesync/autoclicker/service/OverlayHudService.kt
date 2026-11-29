@@ -16,6 +16,7 @@ import android.view.LayoutInflater
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
+import android.view.ViewConfiguration
 import android.widget.Button
 import android.widget.EditText
 import android.widget.TextView
@@ -121,13 +122,13 @@ class OverlayHudService : Service() {
         }
 
         val dragHandle = hudView!!.findViewById<View>(R.id.hudDragHandle)
-        attachDragListener(dragHandle, hudView!!, hudParams) {}
+        attachDragListener(dragHandle, hudView!!, hudParams, onTap = { showTargetTimeEditor() }) {}
 
         hudView!!.findViewById<Button>(R.id.btnHudTimeAdjust).setOnClickListener {
             showTargetTimeEditor()
         }
 
-        hudView!!.findViewById<Button>(R.id.btnHudArm).setOnClickListener {
+        hudView!!.findViewById<Button>(R.id.btnHudStart).setOnClickListener {
             val latestConfig = prefsManager.loadConfig()
             if (latestConfig.runMode == RunMode.WAR && !TimeSyncManager.isSyncReady) {
                 Toast.makeText(this, "Sinkronkan waktu WIB terlebih dahulu dari aplikasi utama.", Toast.LENGTH_LONG).show()
@@ -248,31 +249,44 @@ class OverlayHudService : Service() {
             setSingleLine(true)
             setText(current.targetTimeText)
             setSelection(text.length)
+            textSize = 20f
+            isFocusableInTouchMode = true
         }
-        AlertDialog.Builder(this)
+        val dialog = AlertDialog.Builder(this)
             .setTitle("Atur Jam Target WAR (WIB)")
-            .setMessage("Masukkan jam target. Format: HH:mm:ss:SSS")
+            .setMessage("Ubah jam target langsung dari Floating HUD. Format: HH:mm:ss:SSS")
             .setView(input)
             .setNegativeButton("Batal", null)
-            .setPositiveButton("Simpan") { _, _ ->
+            .setPositiveButton("Simpan", null)
+            .create()
+
+        // The HUD itself remains non-focusable so it cannot steal Shopee touch input.
+        // Only this temporary editor window receives keyboard focus.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            dialog.window?.setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY)
+        }
+        dialog.setOnShowListener {
+            dialog.window?.setSoftInputMode(
+                WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE or
+                    WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
+            )
+            input.requestFocus()
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
                 val value = input.text?.toString()?.trim().orEmpty()
-                val valid = value.matches(Regex("\\d{2}:\\d{2}:\\d{2}:\\d{3}"))
+                val parts = value.split(":").mapNotNull { it.toIntOrNull() }
+                val valid = value.matches(Regex("\\d{2}:\\d{2}:\\d{2}:\\d{3}")) &&
+                    parts.size == 4 && parts[0] in 0..23 && parts[1] in 0..59 &&
+                    parts[2] in 0..59 && parts[3] in 0..999
                 if (!valid) {
-                    Toast.makeText(this, "Format harus HH:mm:ss:SSS", Toast.LENGTH_SHORT).show()
-                } else {
-                    val parts = value.split(":").mapNotNull { it.toIntOrNull() }
-                    val inRange = parts.size == 4 &&
-                        parts[0] in 0..23 && parts[1] in 0..59 &&
-                        parts[2] in 0..59 && parts[3] in 0..999
-                    if (!inRange) {
-                        Toast.makeText(this, "Jam target tidak valid", Toast.LENGTH_SHORT).show()
-                    } else {
-                        prefsManager.saveConfig(current.copy(targetTimeText = value))
-                        Toast.makeText(this, "Jam target diperbarui: $value", Toast.LENGTH_SHORT).show()
-                    }
+                    input.error = "Gunakan format HH:mm:ss:SSS"
+                    return@setOnClickListener
                 }
+                prefsManager.saveConfig(current.copy(targetTimeText = value))
+                Toast.makeText(this, "Jam target diperbarui: $value", Toast.LENGTH_SHORT).show()
+                dialog.dismiss()
             }
-            .show()
+        }
+        dialog.show()
     }
 
     private fun hideHudAndMarkers() {
@@ -315,13 +329,16 @@ class OverlayHudService : Service() {
         touchTarget: View,
         rootToMove: View,
         params: WindowManager.LayoutParams,
-        onDrop: () -> Unit
+        onDrop: () -> Unit,
+        onTap: (() -> Unit)? = null
     ) {
         touchTarget.setOnTouchListener(object : View.OnTouchListener {
             private var initialX = 0
             private var initialY = 0
             private var initialTouchX = 0f
             private var initialTouchY = 0f
+            private var moved = false
+            private val touchSlop = ViewConfiguration.get(this@OverlayHudService).scaledTouchSlop
 
             override fun onTouch(v: View?, event: MotionEvent): Boolean {
                 when (event.action) {
@@ -330,18 +347,25 @@ class OverlayHudService : Service() {
                         initialY = params.y
                         initialTouchX = event.rawX
                         initialTouchY = event.rawY
+                        moved = false
                         return true
                     }
                     MotionEvent.ACTION_MOVE -> {
+                        val deltaX = event.rawX - initialTouchX
+                        val deltaY = event.rawY - initialTouchY
+                        if (!moved && (kotlin.math.abs(deltaX) > touchSlop || kotlin.math.abs(deltaY) > touchSlop)) {
+                            moved = true
+                        }
+                        if (!moved) return true
                         val maxX = (resources.displayMetrics.widthPixels - rootToMove.width).coerceAtLeast(0)
                         val maxY = (resources.displayMetrics.heightPixels - rootToMove.height).coerceAtLeast(0)
-                        params.x = (initialX + (event.rawX - initialTouchX).toInt()).coerceIn(0, maxX)
-                        params.y = (initialY + (event.rawY - initialTouchY).toInt()).coerceIn(0, maxY)
+                        params.x = (initialX + deltaX.toInt()).coerceIn(0, maxX)
+                        params.y = (initialY + deltaY.toInt()).coerceIn(0, maxY)
                         runCatching { windowManager.updateViewLayout(rootToMove, params) }.onFailure { stopSelf() }
                         return true
                     }
                     MotionEvent.ACTION_UP -> {
-                        onDrop()
+                        if (moved) onDrop() else onTap?.invoke()
                         return true
                     }
                 }
