@@ -208,7 +208,7 @@
                     android:layout_height="wrap_content"
                     android:layout_marginTop="10dp"
                     android:checked="true"
-                    android:text="Aktifkan Mode Puzzle Shopee (Auto-Swipe 100–300ms &amp; Getar Fallback)"
+                    android:text="Aktifkan Pengaman Puzzle Shopee (STOP TOTAL)"
                     android:textColor="@color/text_primary"
                     android:textSize="13sp" />
 
@@ -216,7 +216,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:paddingStart="32dp"
-                    android:text="Memindai jendela verifikasi saat WAR/Gotcha, mengirim swipe manusiawi (total 300–500 ms), dan otomatis STOP + getar jika gagal dikenali."
+                    android:text="Hanya untuk Shopee/Shopee Lite. Jika indikasi puzzle atau verifikasi terdeteksi, seluruh aksi WAR/GOTCHA dihentikan. CAPTCHA diselesaikan manual."
                     android:textColor="@color/text_secondary"
                     android:textSize="11sp" />
 
