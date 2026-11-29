@@ -24,6 +24,7 @@ object TimeSyncManager {
     private val wibZone = TimeZone.getTimeZone("Asia/Jakarta")
 
     private data class Sample(val offsetMs: Long, val roundTripMs: Long, val networkDelayMs: Long)
+    private data class Probe(val host: String, val sample: Sample?, val error: String?)
 
     @Volatile private var baseServerEpochMs = System.currentTimeMillis()
     @Volatile private var baseElapsedRealtimeMs = SystemClock.elapsedRealtime()
@@ -90,10 +91,15 @@ object TimeSyncManager {
 
     suspend fun syncWithBmkgNtp(): Result<Long> = withContext(Dispatchers.IO) {
         runCatching {
-            val samples = ntpHosts.mapNotNull { queryNtp(it) }
+            val probes = ntpHosts.map { queryNtp(it) }
+            val samples = probes.mapNotNull { it.sample }
                 .filter { it.roundTripMs in 0L..MAX_ACCEPTED_RTT_MS }
             if (samples.size < 2) {
-                throw IllegalStateException("Hanya ${samples.size}/3 server NTP BMKG yang merespons. Periksa koneksi lalu coba lagi.")
+                val details = probes.filter { it.sample == null }
+                    .joinToString("; ") { "${it.host}: ${it.error ?: "tidak merespons"}" }
+                throw IllegalStateException(
+                    "Hanya ${samples.size}/3 server NTP BMKG yang lolos. ${details.ifBlank { "Respons terlalu lambat." }}"
+                )
             }
             val offsets = samples.map { it.offsetMs }.sorted()
             if ((offsets.last() - offsets.first()) > 500L) {
@@ -115,7 +121,8 @@ object TimeSyncManager {
         }
     }
 
-    private fun queryNtp(host: String): Sample? = runCatching {
+    private fun queryNtp(host: String): Probe = try {
+        val sample = run {
         val address = InetAddress.getByName(host)
         val request = ByteArray(PACKET_SIZE)
         request[0] = 0x23 // LI=0, VN=4, client mode
@@ -146,7 +153,10 @@ object TimeSyncManager {
             val offset = ((t2 - t1Wall) + (t3 - t4Wall)) / 2L
             Sample(offset, rtt, networkDelay)
         }
-    }.getOrNull()
+        Probe(host, sample, null)
+    } catch (error: Exception) {
+        Probe(host, null, error.message ?: error.javaClass.simpleName)
+    }
 
     private fun readTimestamp(packet: ByteArray, offset: Int): Long {
         val seconds = ((packet[offset].toLong() and 0xffL) shl 24) or
