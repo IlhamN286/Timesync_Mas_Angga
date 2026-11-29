@@ -22,7 +22,7 @@ import android.widget.EditText
 import android.widget.TextView
 import android.widget.Toast
 import android.text.InputType
-import androidx.appcompat.app.AlertDialog
+import android.app.AlertDialog
 import androidx.core.app.NotificationCompat
 import com.timesync.autoclicker.R
 import com.timesync.autoclicker.model.RunMode
@@ -151,11 +151,13 @@ class OverlayHudService : Service() {
                 return@setOnClickListener
             }
             if (engine == null) {
-                Toast.makeText(this, "Aktifkan Accessibility Service Timesync terlebih dahulu!", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, "Aktifkan Accessibility Service Timesync terlebih dahulu!", Toast.LENGTH_LONG).show()
                 return@setOnClickListener
             }
             val latestConfig = prefsManager.loadConfig()
             if (!TimeSyncManager.isSyncReady) {
+                val message = "START DITOLAK • SINKRONISASI NTP BELUM BERHASIL"
+                TimesyncAccessibilityService.currentStatusText = message
                 Toast.makeText(this, "Sinkronkan waktu WIB terlebih dahulu dari aplikasi utama.", Toast.LENGTH_LONG).show()
                 return@setOnClickListener
             }
@@ -250,51 +252,62 @@ class OverlayHudService : Service() {
     }
 
     private fun showTargetTimeEditor() {
-        val current = prefsManager.loadConfig()
-        val input = EditText(this).apply {
-            inputType = InputType.TYPE_CLASS_TEXT
-            hint = "HH:mm:ss:SSS"
-            setSingleLine(true)
-            setText(current.targetTimeText)
-            setSelection(text.length)
-            textSize = 20f
-            isFocusableInTouchMode = true
+        if (TimesyncAccessibilityService.isRunning) {
+            Toast.makeText(this, "STOP otomasi sebelum mengubah jam target.", Toast.LENGTH_SHORT).show()
+            return
         }
-        val dialog = AlertDialog.Builder(this)
-            .setTitle("Atur Jam Target WAR (WIB)")
-            .setMessage("Ubah jam target langsung dari Floating HUD. Format: HH:mm:ss:SSS")
-            .setView(input)
-            .setNegativeButton("Batal", null)
-            .setPositiveButton("Simpan", null)
-            .create()
-
-        // The HUD itself remains non-focusable so it cannot steal Shopee touch input.
-        // Only this temporary editor window receives keyboard focus.
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            dialog.window?.setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY)
-        }
-        dialog.setOnShowListener {
-            dialog.window?.setSoftInputMode(
-                WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE or
-                    WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
-            )
-            input.requestFocus()
-            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
-                val value = input.text?.toString()?.trim().orEmpty()
-                val parts = value.split(":").mapNotNull { it.toIntOrNull() }
-                val valid = value.matches(Regex("\\d{2}:\\d{2}:\\d{2}:\\d{3}")) &&
-                    parts.size == 4 && parts[0] in 0..23 && parts[1] in 0..59 &&
-                    parts[2] in 0..59 && parts[3] in 0..999
-                if (!valid) {
-                    input.error = "Gunakan format HH:mm:ss:SSS"
-                    return@setOnClickListener
-                }
-                prefsManager.saveConfig(current.copy(targetTimeText = value))
-                Toast.makeText(this, "Jam target diperbarui: $value", Toast.LENGTH_SHORT).show()
-                dialog.dismiss()
+        try {
+            val current = prefsManager.loadConfig()
+            val input = EditText(this).apply {
+                inputType = InputType.TYPE_CLASS_TEXT
+                hint = "HH:mm:ss:SSS"
+                setSingleLine(true)
+                setText(current.targetTimeText)
+                setSelection(text.length)
+                textSize = 20f
+                isFocusableInTouchMode = true
             }
+            // Use the platform dialog: this Service is themed with Material3, not
+            // an AppCompatActivity. AppCompat AlertDialog here can crash on some devices.
+            val dialog = AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
+                .setTitle("Atur Jam Target WAR (WIB)")
+                .setMessage("Ubah jam target langsung dari Floating HUD. Format: HH:mm:ss:SSS")
+                .setView(input)
+                .setNegativeButton("Batal", null)
+                .setPositiveButton("Simpan", null)
+                .create()
+
+            dialog.window?.setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY)
+            dialog.setOnShowListener {
+                dialog.window?.setSoftInputMode(
+                    WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE or
+                        WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
+                )
+                input.requestFocus()
+                dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                    val value = input.text?.toString()?.trim().orEmpty()
+                    val parts = value.split(":").mapNotNull { it.toIntOrNull() }
+                    val valid = value.matches(Regex("\\d{2}:\\d{2}:\\d{2}:\\d{3}")) &&
+                        parts.size == 4 && parts[0] in 0..23 && parts[1] in 0..59 &&
+                        parts[2] in 0..59 && parts[3] in 0..999
+                    if (!valid) {
+                        input.error = "Gunakan format HH:mm:ss:SSS"
+                        return@setOnClickListener
+                    }
+                    prefsManager.saveConfig(current.copy(targetTimeText = value))
+                    Toast.makeText(this, "Jam target diperbarui: $value", Toast.LENGTH_SHORT).show()
+                    dialog.dismiss()
+                }
+            }
+            dialog.show()
+        } catch (error: Exception) {
+            Toast.makeText(
+                this,
+                "Editor jam gagal dibuka: ${error.message ?: error.javaClass.simpleName}",
+                Toast.LENGTH_LONG
+            ).show()
+            currentStatusForNotification("EDITOR JAM GAGAL • ${error.javaClass.simpleName}")
         }
-        dialog.show()
     }
 
     private fun hideHudAndMarkers() {
