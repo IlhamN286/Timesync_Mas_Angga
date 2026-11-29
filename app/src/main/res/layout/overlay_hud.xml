@@ -42,19 +42,19 @@
         android:backgroundTint="#1F6FEB"
         android:minWidth="48dp"
         android:paddingHorizontal="6dp"
-        android:text="JAM"
+        android:text="EDIT"
         android:textColor="#FFFFFF"
         android:textSize="10sp" />
 
     <Button
-        android:id="@+id/btnHudArm"
+        android:id="@+id/btnHudStart"
         android:layout_width="wrap_content"
         android:layout_height="34dp"
         android:layout_marginEnd="6dp"
         android:backgroundTint="#2EA043"
         android:minWidth="58dp"
         android:paddingHorizontal="8dp"
-        android:text="ARM"
+        android:text="START"
         android:textColor="#FFFFFF"
         android:textSize="11sp"
         android:textStyle="bold" />
