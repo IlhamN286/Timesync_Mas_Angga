@@ -23,7 +23,7 @@ object TimeSyncManager {
     private const val MAX_SYNC_AGE_MS = 15L * 60L * 1_000L
     private val wibZone = TimeZone.getTimeZone("Asia/Jakarta")
 
-    private data class Sample(val offsetMs: Long, val networkDelayMs: Long)
+    private data class Sample(val offsetMs: Long, val roundTripMs: Long, val networkDelayMs: Long)
 
     @Volatile private var baseServerEpochMs = System.currentTimeMillis()
     @Volatile private var baseElapsedRealtimeMs = SystemClock.elapsedRealtime()
@@ -91,7 +91,7 @@ object TimeSyncManager {
     suspend fun syncWithBmkgNtp(): Result<Long> = withContext(Dispatchers.IO) {
         runCatching {
             val samples = ntpHosts.mapNotNull { queryNtp(it) }
-                .filter { it.networkDelayMs in 0L..MAX_ACCEPTED_RTT_MS }
+                .filter { it.roundTripMs in 0L..MAX_ACCEPTED_RTT_MS }
             if (samples.size < 2) {
                 throw IllegalStateException("Hanya ${samples.size}/3 server NTP BMKG yang merespons. Periksa koneksi lalu coba lagi.")
             }
@@ -106,7 +106,7 @@ object TimeSyncManager {
                 throw IllegalStateException("Selisih jam perangkat terlalu besar (${median} ms). Periksa jam sistem perangkat.")
             }
             lockedOffsetMs = median
-            lastRoundTripMs = samples.minOf { it.networkDelayMs }
+            lastRoundTripMs = samples.minOf { it.roundTripMs }
             baseElapsedRealtimeMs = SystemClock.elapsedRealtime()
             baseServerEpochMs = System.currentTimeMillis() + median
             lastSuccessfulSyncElapsedMs = SystemClock.elapsedRealtime()
@@ -144,7 +144,7 @@ object TimeSyncManager {
             val serverProcessing = t3 - t2
             val networkDelay = (rtt - serverProcessing).coerceAtLeast(0L)
             val offset = ((t2 - t1Wall) + (t3 - t4Wall)) / 2L
-            Sample(offset, networkDelay)
+            Sample(offset, rtt, networkDelay)
         }
     }.getOrNull()
 
