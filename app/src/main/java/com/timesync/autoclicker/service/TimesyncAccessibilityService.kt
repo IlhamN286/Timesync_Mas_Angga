@@ -224,7 +224,7 @@ class TimesyncAccessibilityService : AccessibilityService() {
     }
 
     private fun isShopeePackage(packageName: String?): Boolean =
-        packageName == "com.shopee.id" || packageName == "com.shopee.lite.id"
+        packageName == "com.shopee.id"
 
     private fun detectPaymentScreen(root: AccessibilityNodeInfo?): Boolean {
         if (root == null) return false
