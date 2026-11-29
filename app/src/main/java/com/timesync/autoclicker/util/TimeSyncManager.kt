@@ -20,6 +20,7 @@ object TimeSyncManager {
     private const val PACKET_SIZE = 48
     private const val NTP_EPOCH_OFFSET_SECONDS = 2_208_988_800L
     private const val MAX_ACCEPTED_RTT_MS = 2_000L
+    private const val MAX_SYNC_AGE_MS = 15L * 60L * 1_000L
     private val wibZone = TimeZone.getTimeZone("Asia/Jakarta")
 
     private data class Sample(val offsetMs: Long, val networkDelayMs: Long)
@@ -31,12 +32,24 @@ object TimeSyncManager {
         private set
     @Volatile var lastRoundTripMs: Long = -1L
         private set
-    @Volatile var isSyncReady: Boolean = false
-        private set
+    @Volatile private var syncReadyFlag: Boolean = false
+    @Volatile private var lastSuccessfulSyncElapsedMs: Long = 0L
+
+    /** A successful sync expires after 15 minutes; stale offsets cannot arm WAR. */
+    val isSyncReady: Boolean
+        get() {
+            if (syncReadyFlag &&
+                SystemClock.elapsedRealtime() - lastSuccessfulSyncElapsedMs > MAX_SYNC_AGE_MS
+            ) {
+                syncReadyFlag = false
+            }
+            return syncReadyFlag
+        }
 
     fun initializeWithOffset(@Suppress("UNUSED_PARAMETER") savedOffsetMs: Long) {
         // Never trust a persisted offset after process/device restart.
-        isSyncReady = false
+        syncReadyFlag = false
+        lastSuccessfulSyncElapsedMs = 0L
         lockedOffsetMs = 0L
         lastRoundTripMs = -1L
         baseElapsedRealtimeMs = SystemClock.elapsedRealtime()
@@ -96,7 +109,8 @@ object TimeSyncManager {
             lastRoundTripMs = samples.minOf { it.networkDelayMs }
             baseElapsedRealtimeMs = SystemClock.elapsedRealtime()
             baseServerEpochMs = System.currentTimeMillis() + median
-            isSyncReady = true
+            lastSuccessfulSyncElapsedMs = SystemClock.elapsedRealtime()
+            syncReadyFlag = true
             median
         }
     }
