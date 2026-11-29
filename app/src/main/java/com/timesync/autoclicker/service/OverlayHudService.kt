@@ -49,7 +49,11 @@ class OverlayHudService : Service() {
             hudView?.findViewById<TextView>(R.id.tvHudClock)?.text = TimeSyncManager.formatWib()
             hudView?.findViewById<TextView>(R.id.tvHudStatus)?.text =
                 TimesyncAccessibilityService.currentStatusText
-            handler.postDelayed(this, 50L)
+            hudView?.findViewById<Button>(R.id.btnHudStartStop)?.text =
+                if (TimesyncAccessibilityService.isRunning) "STOP" else "START"
+            hudView?.findViewById<android.widget.Switch>(R.id.switchHudGotcha)?.isEnabled =
+                !TimesyncAccessibilityService.isRunning
+            handler.postDelayed(this, 100L)
         }
     }
 
@@ -128,9 +132,26 @@ class OverlayHudService : Service() {
             showTargetTimeEditor()
         }
 
-        hudView!!.findViewById<Button>(R.id.btnHudStart).setOnClickListener {
+        val gotchaSwitch = hudView!!.findViewById<android.widget.Switch>(R.id.switchHudGotcha)
+        gotchaSwitch.isChecked = config.runMode == RunMode.GOTCHA
+        gotchaSwitch.setOnCheckedChangeListener { _, checked ->
+            val latest = prefsManager.loadConfig()
+            prefsManager.saveConfig(latest.copy(runMode = if (checked) RunMode.GOTCHA else RunMode.WAR))
+        }
+
+        hudView!!.findViewById<Button>(R.id.btnHudStartStop).setOnClickListener {
+            val engine = TimesyncAccessibilityService.instance
+            if (TimesyncAccessibilityService.isRunning) {
+                engine?.stopAutomation("STOP MANUAL (KILL-SWITCH)")
+                hudView?.findViewById<Button>(R.id.btnHudStartStop)?.text = "START"
+                return@setOnClickListener
+            }
+            if (engine == null) {
+                Toast.makeText(this, "Aktifkan Accessibility Service Timesync terlebih dahulu!", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
             val latestConfig = prefsManager.loadConfig()
-            if (latestConfig.runMode == RunMode.WAR && !TimeSyncManager.isSyncReady) {
+            if (!TimeSyncManager.isSyncReady) {
                 Toast.makeText(this, "Sinkronkan waktu WIB terlebih dahulu dari aplikasi utama.", Toast.LENGTH_LONG).show()
                 return@setOnClickListener
             }
@@ -138,30 +159,12 @@ class OverlayHudService : Service() {
                 Toast.makeText(this, "Aplikasi target belum terpasang.", Toast.LENGTH_LONG).show()
                 return@setOnClickListener
             }
-            val engine = TimesyncAccessibilityService.instance
-            if (engine == null) {
-                Toast.makeText(this, "Aktifkan Accessibility Service Timesync terlebih dahulu!", Toast.LENGTH_SHORT).show()
+            if (latestConfig.runMode == RunMode.GOTCHA && latestConfig.targetApp.name != "SHOPEE") {
+                Toast.makeText(this, "Gotcha setelah WAR saat ini hanya didukung untuk alur Shopee T1/T2.", Toast.LENGTH_LONG).show()
                 return@setOnClickListener
             }
-            if (latestConfig.runMode == RunMode.GOTCHA) {
-                engine.startGotchaSession(latestConfig)
-            } else {
-                engine.startWarSession(latestConfig)
-            }
-        }
-
-        hudView!!.findViewById<Button>(R.id.btnHudGotcha).setOnClickListener {
-            val engine = TimesyncAccessibilityService.instance
-            if (engine == null) {
-                Toast.makeText(this, "Aktifkan Accessibility Service Timesync terlebih dahulu!", Toast.LENGTH_SHORT).show()
-                return@setOnClickListener
-            }
-            val latestConfig = prefsManager.loadConfig()
-            engine.startGotchaSession(latestConfig)
-        }
-
-        hudView!!.findViewById<Button>(R.id.btnHudStop).setOnClickListener {
-            TimesyncAccessibilityService.instance?.stopAutomation("STOP MANUAL (KILL-SWITCH)")
+            engine.startWarSession(latestConfig.copy(runMode = RunMode.WAR),
+                startGotchaAfterWar = latestConfig.runMode == RunMode.GOTCHA)
         }
 
         hudView!!.findViewById<Button>(R.id.btnHudClose).setOnClickListener {
