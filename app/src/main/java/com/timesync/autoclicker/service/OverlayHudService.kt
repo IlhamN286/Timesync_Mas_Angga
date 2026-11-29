@@ -10,6 +10,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.provider.Settings
 import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.MotionEvent
@@ -42,7 +43,7 @@ class OverlayHudService : Service() {
             hudView?.findViewById<TextView>(R.id.tvHudClock)?.text = TimeSyncManager.formatWib()
             hudView?.findViewById<TextView>(R.id.tvHudStatus)?.text =
                 TimesyncAccessibilityService.currentStatusText
-            handler.postDelayed(this, 45L)
+            handler.postDelayed(this, 100L)
         }
     }
 
@@ -53,8 +54,20 @@ class OverlayHudService : Service() {
         windowManager = getSystemService(Context.WINDOW_SERVICE) as WindowManager
         prefsManager = PrefsManager(this)
         startForegroundNotification()
-        setupOverlays()
-        handler.post(clockTicker)
+        if (!Settings.canDrawOverlays(this)) {
+            stopSelf()
+            return
+        }
+        try {
+            setupOverlays()
+            handler.post(clockTicker)
+        } catch (_: SecurityException) {
+            removeOverlays()
+            stopSelf()
+        } catch (_: WindowManager.BadTokenException) {
+            removeOverlays()
+            stopSelf()
+        }
     }
 
     override fun onDestroy() {
@@ -152,8 +165,8 @@ class OverlayHudService : Service() {
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.START
-            x = config.t1X - dpToPx(23)
-            y = config.t1Y - dpToPx(23)
+            x = (config.t1X - dpToPx(23)).coerceIn(0, (resources.displayMetrics.widthPixels - dpToPx(46)).coerceAtLeast(0))
+            y = (config.t1Y - dpToPx(23)).coerceIn(0, (resources.displayMetrics.heightPixels - dpToPx(46)).coerceAtLeast(0))
         }
         attachDragListener(markerT1View!!, markerT1View!!, t1Params) {
             saveCurrentMarkerCoordinates()
@@ -216,9 +229,11 @@ class OverlayHudService : Service() {
                         return true
                     }
                     MotionEvent.ACTION_MOVE -> {
-                        params.x = initialX + (event.rawX - initialTouchX).toInt()
-                        params.y = initialY + (event.rawY - initialTouchY).toInt()
-                        windowManager.updateViewLayout(rootToMove, params)
+                        val maxX = (resources.displayMetrics.widthPixels - rootToMove.width).coerceAtLeast(0)
+                        val maxY = (resources.displayMetrics.heightPixels - rootToMove.height).coerceAtLeast(0)
+                        params.x = (initialX + (event.rawX - initialTouchX).toInt()).coerceIn(0, maxX)
+                        params.y = (initialY + (event.rawY - initialTouchY).toInt()).coerceIn(0, maxY)
+                        runCatching { windowManager.updateViewLayout(rootToMove, params) }.onFailure { stopSelf() }
                         return true
                     }
                     MotionEvent.ACTION_UP -> {
