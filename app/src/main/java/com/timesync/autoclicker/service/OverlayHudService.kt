@@ -1,0 +1,245 @@
+package com.timesync.autoclicker.service
+
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.graphics.PixelFormat
+import android.os.Build
+import android.os.Handler
+import android.os.IBinder
+import android.os.Looper
+import android.view.Gravity
+import android.view.LayoutInflater
+import android.view.MotionEvent
+import android.view.View
+import android.view.WindowManager
+import android.widget.Button
+import android.widget.TextView
+import android.widget.Toast
+import androidx.core.app.NotificationCompat
+import com.timesync.autoclicker.R
+import com.timesync.autoclicker.model.RunMode
+import com.timesync.autoclicker.util.PrefsManager
+import com.timesync.autoclicker.util.TimeSyncManager
+
+class OverlayHudService : Service() {
+
+    private lateinit var windowManager: WindowManager
+    private lateinit var prefsManager: PrefsManager
+    private var hudView: View? = null
+    private var markerT1View: View? = null
+    private var markerT2View: View? = null
+
+    private lateinit var hudParams: WindowManager.LayoutParams
+    private lateinit var t1Params: WindowManager.LayoutParams
+    private lateinit var t2Params: WindowManager.LayoutParams
+
+    private val handler = Handler(Looper.getMainLooper())
+    private val clockTicker = object : Runnable {
+        override fun run() {
+            hudView?.findViewById<TextView>(R.id.tvHudClock)?.text = TimeSyncManager.formatWib()
+            hudView?.findViewById<TextView>(R.id.tvHudStatus)?.text =
+                TimesyncAccessibilityService.currentStatusText
+            handler.postDelayed(this, 45L)
+        }
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onCreate() {
+        super.onCreate()
+        windowManager = getSystemService(Context.WINDOW_SERVICE) as WindowManager
+        prefsManager = PrefsManager(this)
+        startForegroundNotification()
+        setupOverlays()
+        handler.post(clockTicker)
+    }
+
+    override fun onDestroy() {
+        handler.removeCallbacks(clockTicker)
+        TimesyncAccessibilityService.instance?.stopAutomation("HUD DITUTUP")
+        removeOverlays()
+        super.onDestroy()
+    }
+
+    private fun startForegroundNotification() {
+        val channelId = "timesync_hud_channel"
+        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        val channel = NotificationChannel(
+            channelId,
+            "Timesync Floating HUD",
+            NotificationManager.IMPORTANCE_LOW
+        )
+        nm.createNotificationChannel(channel)
+
+        val notification = NotificationCompat.Builder(this, channelId)
+            .setSmallIcon(R.drawable.ic_timesync_logo)
+            .setContentTitle("Timesync HUD Aktif")
+            .setContentText("Siap untuk Mode WAR, Gotcha!, & Puzzle Shopee")
+            .setOngoing(true)
+            .build()
+
+        startForeground(1001, notification)
+    }
+
+    private fun setupOverlays() {
+        val config = prefsManager.loadConfig()
+        val overlayType = WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+
+        // 1. Floating HUD Pill
+        hudView = LayoutInflater.from(this).inflate(R.layout.overlay_hud, null)
+        hudParams = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            overlayType,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START
+            x = 40
+            y = 140
+        }
+
+        val dragHandle = hudView!!.findViewById<View>(R.id.hudDragHandle)
+        attachDragListener(dragHandle, hudView!!, hudParams) {}
+
+        hudView!!.findViewById<Button>(R.id.btnHudArm).setOnClickListener {
+            val engine = TimesyncAccessibilityService.instance
+            if (engine == null) {
+                Toast.makeText(this, "Aktifkan Accessibility Service Timesync terlebih dahulu!", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+            val latestConfig = prefsManager.loadConfig()
+            if (latestConfig.runMode == RunMode.GOTCHA) {
+                engine.startGotchaSession(latestConfig)
+            } else {
+                engine.startWarSession(latestConfig)
+            }
+        }
+
+        hudView!!.findViewById<Button>(R.id.btnHudGotcha).setOnClickListener {
+            val engine = TimesyncAccessibilityService.instance
+            if (engine == null) {
+                Toast.makeText(this, "Aktifkan Accessibility Service Timesync terlebih dahulu!", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+            val latestConfig = prefsManager.loadConfig()
+            engine.startGotchaSession(latestConfig)
+        }
+
+        hudView!!.findViewById<Button>(R.id.btnHudStop).setOnClickListener {
+            TimesyncAccessibilityService.instance?.stopAutomation("STOP MANUAL (KILL-SWITCH)")
+        }
+
+        hudView!!.findViewById<Button>(R.id.btnHudClose).setOnClickListener {
+            stopSelf()
+        }
+
+        windowManager.addView(hudView, hudParams)
+
+        // 2. Marker T1 (Selalu tampil)
+        markerT1View = LayoutInflater.from(this).inflate(R.layout.overlay_marker, null).apply {
+            findViewById<TextView>(R.id.tvMarkerLabel).text =
+                if (config.targetApp.singleTargetDefault) "T1*" else "T1"
+        }
+        t1Params = WindowManager.LayoutParams(
+            dpToPx(46),
+            dpToPx(46),
+            overlayType,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START
+            x = config.t1X - dpToPx(23)
+            y = config.t1Y - dpToPx(23)
+        }
+        attachDragListener(markerT1View!!, markerT1View!!, t1Params) {
+            saveCurrentMarkerCoordinates()
+        }
+        windowManager.addView(markerT1View, t1Params)
+
+        // 3. Marker T2 (Tampil untuk mode multi-target Shopee / Tokopedia)
+        if (!config.targetApp.singleTargetDefault) {
+            markerT2View = LayoutInflater.from(this).inflate(R.layout.overlay_marker, null).apply {
+                setBackgroundResource(R.drawable.bg_marker_t2)
+                findViewById<TextView>(R.id.tvMarkerLabel).text = "T2"
+            }
+            t2Params = WindowManager.LayoutParams(
+                dpToPx(46),
+                dpToPx(46),
+                overlayType,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+                PixelFormat.TRANSLUCENT
+            ).apply {
+                gravity = Gravity.TOP or Gravity.START
+                x = config.t2X - dpToPx(23)
+                y = config.t2Y - dpToPx(23)
+            }
+            attachDragListener(markerT2View!!, markerT2View!!, t2Params) {
+                saveCurrentMarkerCoordinates()
+            }
+            windowManager.addView(markerT2View, t2Params)
+        }
+    }
+
+    private fun saveCurrentMarkerCoordinates() {
+        val half = dpToPx(23)
+        val t1CenterX = t1Params.x + half
+        val t1CenterY = t1Params.y + half
+        val current = prefsManager.loadConfig()
+        val t2CenterX = if (::t2Params.isInitialized) t2Params.x + half else current.t2X
+        val t2CenterY = if (::t2Params.isInitialized) t2Params.y + half else current.t2Y
+        prefsManager.updateCoordinates(t1CenterX, t1CenterY, t2CenterX, t2CenterY)
+    }
+
+    private fun attachDragListener(
+        touchTarget: View,
+        rootToMove: View,
+        params: WindowManager.LayoutParams,
+        onDrop: () -> Unit
+    ) {
+        touchTarget.setOnTouchListener(object : View.OnTouchListener {
+            private var initialX = 0
+            private var initialY = 0
+            private var initialTouchX = 0f
+            private var initialTouchY = 0f
+
+            override fun onTouch(v: View?, event: MotionEvent): Boolean {
+                when (event.action) {
+                    MotionEvent.ACTION_DOWN -> {
+                        initialX = params.x
+                        initialY = params.y
+                        initialTouchX = event.rawX
+                        initialTouchY = event.rawY
+                        return true
+                    }
+                    MotionEvent.ACTION_MOVE -> {
+                        params.x = initialX + (event.rawX - initialTouchX).toInt()
+                        params.y = initialY + (event.rawY - initialTouchY).toInt()
+                        windowManager.updateViewLayout(rootToMove, params)
+                        return true
+                    }
+                    MotionEvent.ACTION_UP -> {
+                        onDrop()
+                        return true
+                    }
+                }
+                return false
+            }
+        })
+    }
+
+    private fun removeOverlays() {
+        hudView?.let { runCatching { windowManager.removeView(it) } }
+        markerT1View?.let { runCatching { windowManager.removeView(it) } }
+        markerT2View?.let { runCatching { windowManager.removeView(it) } }
+        hudView = null
+        markerT1View = null
+        markerT2View = null
+    }
+
+    private fun dpToPx(dp: Int): Int =
+        (dp * resources.displayMetrics.density).toInt()
+}

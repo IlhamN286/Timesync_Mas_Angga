@@ -1,12 +1,8 @@
-# Timesync
+# Timesync v3.0 (Complete Unified Build)
 
-Aplikasi Android utilitas untuk sinkronisasi waktu WIB presisi (`https://time.is/id/Jakarta`), pre-warm otomatis `H-5` s/d `H-1`, eksekusi `WAR` pada `T1`, serta fase lanjutan `GOTCHA!` untuk **Shopee Lite** (`com.shopee.lite.id`), **Shopee** (`com.shopee.id`), dan **Tokopedia** (`com.tokopedia.tkpd`).
-
-## Fitur Utama
-- **Multi-Probe Time Convergence & Tight Lock**: Melakukan beberapa kali uji waktu ke `https://time.is/id/Jakarta` hingga selisih beruntun `<= 6 ms` sebelum dikunci, dengan toleransi pergeseran pasca-kunci ketat `±5 ms`.
-- **Safe Overlay & HUD**: Menampilkan jam WIB milidetik di bawah tombol kontrol, indikator status penguncian waktu, tombol darurat `STOP` (*kill-switch*), serta *marker* `T1` & `T2` dengan pembatas area aman layar.
-- **Guard Keamanan Berlapis**:
-  - Validasi paket aplikasi aktif (`com.shopee.lite.id`, `com.shopee.id`, `com.tokopedia.tkpd`).
-  - Berhenti otomatis saat halaman pembayaran terdeteksi (`PAYMENT_PAGE_DETECTED`).
-  - Berhenti otomatis saat muncul dialog penghalang (`BLOCKING_MODAL_DETECTED`) atau layar macet (`UI_FROZEN_STALE_SCREEN` / `GESTURE_BLOCKED_OR_UI_FROZEN`).
-  - Batas sesi otomatis maksimal 10 menit (`MAX_DURATION_10_MIN`).
+Proyek otomatisasi flash sale Android yang menyatukan seluruh fitur hasil brainstorm:
+- **Sinkronisasi Jam Atomik WIB (`time.is/id/Jakarta`)** + jam *monotonic* + tampilan offset bersih (`+XX ms` / `-XX ms`).
+- **Mode WAR**: Presisi milidetik dengan dukungan khusus **Shopee Lite (`T1 ORDER` 180 ms)** maupun multi-target **Shopee / Tokopedia (`T1 -> T2`)**.
+- **Mode Gotcha!**: Ritme klik adaptif **180–320 ms**, *micro-pause* berkala, dan *Auto-Stop* berbatas waktu (default **10 menit**).
+- **Mode Puzzle Shopee**: Diaktifkan lewat *checkbox*, memindai jendela verifikasi/puzzle, menjalankan *swipe* kurva manusiawi (jeda 100–300 ms, durasi 300–500 ms), serta **Fallback + Getaran Ganda** yang langsung menghentikan otomatisasi saat puzzle terlalu rumit atau gagal dikenali.
+- **Floating HUD & Marker Terpisah**: Kontrol `ARM`, `GOTCHA`, `STOP` (kill-switch instan), marker geser `T1`/`T2`, *Auto-Stop* halaman pembayaran, dan *workflow* kompilasi otomatis via **GitHub Actions** (`assembleDebug -x test`).
