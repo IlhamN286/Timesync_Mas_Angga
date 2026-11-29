@@ -77,6 +77,9 @@ object TimeSyncManager {
                 throw IllegalStateException("Hanya ${samples.size}/3 server NTP BMKG yang merespons. Periksa koneksi lalu coba lagi.")
             }
             val offsets = samples.map { it.offsetMs }.sorted()
+            if ((offsets.last() - offsets.first()) > 500L) {
+                throw IllegalStateException("Hasil server NTP BMKG belum konsisten (rentang offset > 500 ms). Coba sinkronisasi ulang.")
+            }
             val median = if (offsets.size % 2 == 0) {
                 (offsets[offsets.size / 2 - 1] + offsets[offsets.size / 2]) / 2L
             } else offsets[offsets.size / 2]
