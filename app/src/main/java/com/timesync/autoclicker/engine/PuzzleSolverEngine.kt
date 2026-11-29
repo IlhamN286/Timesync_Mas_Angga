@@ -20,9 +20,13 @@ object PuzzleSolverEngine {
         val reason: String = ""
     )
 
+    // Hindari kata generik seperti "verifikasi" atau "keamanan" yang
+    // dapat muncul pada halaman akun/checkout biasa.
     private val puzzleKeywords = listOf(
-        "geser", "slide", "verifikasi", "verification",
-        "puzzle", "teka-teki", "captcha", "keamanan"
+        "geser untuk memverifikasi", "slide to verify",
+        "verifikasi keamanan", "security verification",
+        "puzzle", "teka-teki", "captcha",
+        "geser untuk melanjutkan", "complete the puzzle"
     )
 
     fun scanWindowForPuzzle(
