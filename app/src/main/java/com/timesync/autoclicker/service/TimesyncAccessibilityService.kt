@@ -41,6 +41,7 @@ class TimesyncAccessibilityService : AccessibilityService() {
     private var puzzleAttempts: Int = 0
     private var lastPuzzleAttemptMs: Long = 0L
     private var gotchaDeadlineElapsedMs: Long = 0L
+    @Volatile private var activeTargetPackage: String? = null
 
     private val paymentKeywords = listOf(
         "metode pembayaran", "buat pesanan", "bayar sekarang",
@@ -66,7 +67,15 @@ class TimesyncAccessibilityService : AccessibilityService() {
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (!isRunning) return
         val config = PrefsManager(this).loadConfig()
-        val root = rootInActiveWindow ?: return
+        val root = rootInActiveWindow ?: run {
+            stopAutomation("AUTO-STOP: JENDELA TARGET TIDAK TERSEDIA")
+            return
+        }
+        val foregroundPackage = root.packageName?.toString()
+        if (foregroundPackage != activeTargetPackage) {
+            stopAutomation("AUTO-STOP: APLIKASI TARGET BERUBAH")
+            return
+        }
 
         // 1. Cek Auto-Stop Halaman Pembayaran
         if (config.autoStopOnPayment && detectPaymentScreen(root)) {
@@ -83,6 +92,11 @@ class TimesyncAccessibilityService : AccessibilityService() {
 
     fun startWarSession(config: TimesyncConfig) {
         stopAutomation("RESET")
+        if (!isConfiguredTargetForeground(config)) {
+            currentStatusText = "BUKA ${config.targetApp.displayName} TERLEBIH DAHULU"
+            return
+        }
+        activeTargetPackage = config.targetApp.packageName
         activeSessionToken = SystemClock.elapsedRealtime()
         isRunning = true
         puzzleAttempts = 0
@@ -97,6 +111,7 @@ class TimesyncAccessibilityService : AccessibilityService() {
         val scheduler = object : Runnable {
             override fun run() {
                 if (!isRunning || token != activeSessionToken) return
+                if (!isTargetStillForeground()) return
                 val nowWib = TimeSyncManager.currentWibEpochMs()
                 val remaining = targetEpochMs - nowWib
 
@@ -120,6 +135,11 @@ class TimesyncAccessibilityService : AccessibilityService() {
 
     fun startGotchaSession(config: TimesyncConfig) {
         stopAutomation("RESET")
+        if (!isConfiguredTargetForeground(config)) {
+            currentStatusText = "BUKA ${config.targetApp.displayName} TERLEBIH DAHULU"
+            return
+        }
+        activeTargetPackage = config.targetApp.packageName
         activeSessionToken = SystemClock.elapsedRealtime()
         isRunning = true
         puzzleAttempts = 0
@@ -132,6 +152,7 @@ class TimesyncAccessibilityService : AccessibilityService() {
         val gotchaLoop = object : Runnable {
             override fun run() {
                 if (!isRunning || token != activeSessionToken) return
+                if (!isTargetStillForeground()) return
                 if (SystemClock.elapsedRealtime() >= gotchaDeadlineElapsedMs) {
                     triggerVibration(shortPulse = true)
                     stopAutomation("GOTCHA AUTO-STOP (${config.gotchaMaxMinutes}m)")
@@ -155,6 +176,7 @@ class TimesyncAccessibilityService : AccessibilityService() {
         val warLoop = object : Runnable {
             override fun run() {
                 if (!isRunning || token != activeSessionToken) return
+                if (!isTargetStillForeground()) return
                 executeTargetSequence(config, token)
                 handler.postDelayed(this, intervalMs)
             }
@@ -235,7 +257,7 @@ class TimesyncAccessibilityService : AccessibilityService() {
     }
 
     private fun dispatchTap(x: Float, y: Float) {
-        if (!isRunning) return
+        if (!isRunning || !isTargetStillForeground()) return
         val path = Path().apply { moveTo(x, y) }
         val stroke = GestureDescription.StrokeDescription(path, 0L, 18L)
         val gesture = GestureDescription.Builder().addStroke(stroke).build()
@@ -243,14 +265,29 @@ class TimesyncAccessibilityService : AccessibilityService() {
     }
 
     private fun dispatchSwipePath(path: Path, durationMs: Long) {
-        if (!isRunning) return
+        if (!isRunning || !isTargetStillForeground()) return
         val stroke = GestureDescription.StrokeDescription(path, 0L, durationMs)
         val gesture = GestureDescription.Builder().addStroke(stroke).build()
         dispatchGesture(gesture, null, null)
     }
 
+    private fun isConfiguredTargetForeground(config: TimesyncConfig): Boolean =
+        rootInActiveWindow?.packageName?.toString() == config.targetApp.packageName
+
+    private fun isTargetStillForeground(): Boolean {
+        if (!isRunning) return false
+        val expected = activeTargetPackage
+        val actual = rootInActiveWindow?.packageName?.toString()
+        if (expected == null || actual != expected) {
+            stopAutomation("AUTO-STOP: APLIKASI TARGET BERUBAH")
+            return false
+        }
+        return true
+    }
+
     fun stopAutomation(reason: String = "STOPPED") {
         isRunning = false
+        activeTargetPackage = null
         activeSessionToken = -1L
         handler.removeCallbacksAndMessages(null)
         currentStatusText = reason
