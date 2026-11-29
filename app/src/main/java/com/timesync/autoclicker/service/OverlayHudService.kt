@@ -268,8 +268,7 @@ class OverlayHudService : Service() {
                         Toast.makeText(this, "Jam target tidak valid", Toast.LENGTH_SHORT).show()
                     } else {
                         prefsManager.saveConfig(current.copy(targetTimeText = value))
-                        TimesyncAccessibilityService.currentStatusText = "TARGET WIB: $value"
-                        Toast.makeText(this, "Jam target diperbarui", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(this, "Jam target diperbarui: $value", Toast.LENGTH_SHORT).show()
                     }
                 }
             }
