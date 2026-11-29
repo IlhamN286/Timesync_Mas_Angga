@@ -274,7 +274,14 @@ class TimesyncAccessibilityService : AccessibilityService() {
                 found = true
                 return
             }
-            for (i in 0 until node.childCount) walk(node.getChild(i), depth + 1)
+            for (i in 0 until node.childCount) {
+                val child = node.getChild(i) ?: continue
+                try {
+                    walk(child, depth + 1)
+                } finally {
+                    child.recycle()
+                }
+            }
         }
         walk(root, 0)
         return found
@@ -343,7 +350,12 @@ class TimesyncAccessibilityService : AccessibilityService() {
             node.text?.toString()?.let { visibleText.append(' ').append(it.lowercase()) }
             node.contentDescription?.toString()?.let { visibleText.append(' ').append(it.lowercase()) }
             for (i in 0 until node.childCount) {
-                walk(node.getChild(i), depth + 1)
+                val child = node.getChild(i) ?: continue
+                try {
+                    walk(child, depth + 1)
+                } finally {
+                    child.recycle()
+                }
             }
         }
         walk(root, 0)
