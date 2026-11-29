@@ -51,47 +51,12 @@ data class AndroidTapEvent(
     val intervalMs: Long?
 )
 
-class LockableOffsetController(
-    private val convergenceToleranceMs: Long = 6L,
-    private val requiredMatches: Int = 2,
-    private val postLockToleranceMs: Long = 5L
-) {
-    private val history = mutableListOf<Long>()
-    private var consecutiveMatches = 0
-    var isLocked: Boolean = false
-        private set
-    var lockedOffsetMs: Long = 0L
-        private set
-
-    fun ingestSample(rawOffsetMs: Long) {
-        if (!isLocked) {
-            history.add(rawOffsetMs)
-            if (history.size >= 2) {
-                val prev = history[history.size - 2]
-                if (abs(rawOffsetMs - prev) <= convergenceToleranceMs) {
-                    consecutiveMatches++
-                } else {
-                    consecutiveMatches = 0
-                }
-            }
-            if (consecutiveMatches >= requiredMatches) {
-                lockedOffsetMs = rawOffsetMs
-                isLocked = true
-            }
-        } else {
-            val delta = rawOffsetMs - lockedOffsetMs
-            if (abs(delta) > postLockToleranceMs) {
-                lockedOffsetMs += delta.coerceIn(-postLockToleranceMs, postLockToleranceMs)
-            }
-        }
-    }
-}
 
 class AndroidPreWarmer(
     private val clock: VirtualClockSource,
     private val scope: CoroutineScope,
     private val mainHandler: Handler = Handler(Looper.getMainLooper()),
-    private val sourceUrl: String = "https://time.is/id/Jakarta",
+    private val sourceUrl: String = "ntp.bmkg.go.id",
     private val offsetFetcher: (url: String) -> Long
 ) {
     private var prewarmJob: Job? = null
@@ -327,28 +292,6 @@ class TimesyncAndroidE2ETest {
     }
 
     @Test
-    fun `probes until consistent within 6ms before locking and clamps post-lock drift within 5ms`() {
-        val ctrl = LockableOffsetController(
-            convergenceToleranceMs = 6L,
-            requiredMatches = 2,
-            postLockToleranceMs = 5L
-        )
-
-        ctrl.ingestSample(210L)
-        assertFalse(ctrl.isLocked)
-        ctrl.ingestSample(120L)
-        assertFalse(ctrl.isLocked)
-        ctrl.ingestSample(124L)
-        assertFalse(ctrl.isLocked)
-        ctrl.ingestSample(122L)
-        assertTrue(ctrl.isLocked)
-        assertEquals(122L, ctrl.lockedOffsetMs)
-
-        ctrl.ingestSample(250L)
-        assertEquals(127L, ctrl.lockedOffsetMs)
-    }
-
-    @Test
     fun `all three target packages enforce guard and stop immediately on package switch`() = runTest {
         val targetPackages = listOf(
             "com.shopee.lite.id",
@@ -518,7 +461,7 @@ class TimesyncAndroidE2ETest {
         advanceTimeBy(10_600L)
         flushMainLooper()
 
-        assertEquals("https://time.is/id/Jakarta", usedUrl)
+        assertEquals("ntp.bmkg.go.id", usedUrl)
         assertTrue(ticksObserved.containsAll(listOf(5L, 4L, 3L, 2L, 1L)))
 
         val warTap = taps.firstOrNull { it.phase == "WAR" }
