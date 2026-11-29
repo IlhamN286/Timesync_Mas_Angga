@@ -3,7 +3,7 @@ package com.timesync.app
 import android.graphics.Rect
 import android.os.Handler
 import android.os.Looper
-import androidx.test.ext.junit.runners.AndroidJUnit4
+import org.robolectric.RobolectricTestRunner
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
@@ -318,7 +318,7 @@ class AndroidAccessibilityServiceE2E(
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)
-@RunWith(AndroidJUnit4::class)
+@RunWith(RobolectricTestRunner::class)
 class TimesyncAndroidE2ETest {
 
     private fun flushMainLooper() {
