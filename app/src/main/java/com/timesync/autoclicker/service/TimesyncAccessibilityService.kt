@@ -84,9 +84,10 @@ class TimesyncAccessibilityService : AccessibilityService() {
             return
         }
 
-        // 2. Cek Mode Puzzle Shopee saat checkbox aktif
-        if (config.puzzleEnabled) {
-            handlePuzzleMonitoring(root, config)
+        // Puzzle guard hanya aktif untuk Shopee ketika checkbox diaktifkan.
+        if (config.puzzleEnabled && isShopeePackage(foregroundPackage)) {
+            handlePuzzleMonitoring(root)
+            if (!isRunning) return
         }
     }
 
@@ -203,43 +204,27 @@ class TimesyncAccessibilityService : AccessibilityService() {
         }
     }
 
-    private fun handlePuzzleMonitoring(root: AccessibilityNodeInfo, config: TimesyncConfig) {
+    private fun handlePuzzleMonitoring(root: AccessibilityNodeInfo) {
         val now = SystemClock.elapsedRealtime()
-        if (now - lastPuzzleAttemptMs < 650L) return
+        if (now - lastPuzzleAttemptMs < 250L) return
 
         val scan = PuzzleSolverEngine.scanWindowForPuzzle(
             rootNode = root,
-            fallbackStartX = config.puzzleStartX.toFloat(),
-            fallbackEndX = config.puzzleEndX.toFloat(),
-            fallbackY = config.puzzleY.toFloat()
+            fallbackStartX = 0f,
+            fallbackEndX = 0f,
+            fallbackY = 0f
         )
-
         if (!scan.detected) return
+
         lastPuzzleAttemptMs = now
-
-        // Jika terlalu rumit atau gagal dikenali, atau sudah melewati batas percobaan -> STOP + GETAR
-        if (!scan.confidenceHigh || puzzleAttempts >= 2) {
-            triggerVibration(shortPulse = false)
-            stopAutomation("PUZZLE FALLBACK: ${scan.reason}")
-            return
-        }
-
         puzzleAttempts++
-        currentStatusText = "PUZZLE SWIPE #$puzzleAttempts..."
-        val token = activeSessionToken
-        val (preDelayMs, swipeDurationMs) = PuzzleSolverEngine.generateHumanTimings()
-
-        handler.postDelayed({
-            if (!isRunning || token != activeSessionToken) return@postDelayed
-            val path = PuzzleSolverEngine.buildHumanSwipePath(
-                scan.startX,
-                scan.startY,
-                scan.endX,
-                scan.endY
-            )
-            dispatchSwipePath(path, swipeDurationMs)
-        }, preDelayMs)
+        // STOP TOTAL: remove semua runnable dan aksi tertunda; CAPTCHA diselesaikan manual.
+        triggerVibration(shortPulse = false)
+        stopAutomation("PUZZLE SHOPEE TERDETEKSI - STOP TOTAL")
     }
+
+    private fun isShopeePackage(packageName: String?): Boolean =
+        packageName == "com.shopee.id" || packageName == "com.shopee.lite.id"
 
     private fun detectPaymentScreen(root: AccessibilityNodeInfo?): Boolean {
         if (root == null) return false
