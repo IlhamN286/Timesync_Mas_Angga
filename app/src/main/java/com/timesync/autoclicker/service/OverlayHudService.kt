@@ -128,11 +128,11 @@ class OverlayHudService : Service() {
         }
 
         hudView!!.findViewById<Button>(R.id.btnHudArm).setOnClickListener {
-            if (!TimeSyncManager.isSyncReady) {
+            val latestConfig = prefsManager.loadConfig()
+            if (latestConfig.runMode == RunMode.WAR && !TimeSyncManager.isSyncReady) {
                 Toast.makeText(this, "Sinkronkan waktu WIB terlebih dahulu dari aplikasi utama.", Toast.LENGTH_LONG).show()
                 return@setOnClickListener
             }
-            val latestConfig = prefsManager.loadConfig()
             if (packageManager.getLaunchIntentForPackage(latestConfig.targetApp.packageName) == null) {
                 Toast.makeText(this, "Aplikasi target belum terpasang.", Toast.LENGTH_LONG).show()
                 return@setOnClickListener
