@@ -42,9 +42,7 @@ class TimesyncAccessibilityService : AccessibilityService() {
     private var gotchaDeadlineElapsedMs: Long = 0L
     private var lastT2TapElapsedMs: Long = 0L
     private var t2PopupRetryUsed: Boolean = false
-    private var lastTargetUiEventElapsedMs: Long = 0L
     private var consecutiveFailedDispatches: Int = 0
-    private val staleUiTimeoutMs: Long = 12_000L
     @Volatile private var activeTargetPackage: String? = null
     @Volatile private var activeConfig: TimesyncConfig? = null
 
@@ -93,9 +91,6 @@ class TimesyncAccessibilityService : AccessibilityService() {
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         event ?: return
-        if (isRunning && event.packageName?.toString() == activeTargetPackage) {
-            lastTargetUiEventElapsedMs = SystemClock.elapsedRealtime()
-        }
         if (!isRunning) return
         val config = activeConfig ?: return
         val root = rootInActiveWindow ?: run {
@@ -160,7 +155,6 @@ class TimesyncAccessibilityService : AccessibilityService() {
         puzzleAttempts = 0
         t2PopupRetryUsed = false
         lastT2TapElapsedMs = 0L
-        lastTargetUiEventElapsedMs = SystemClock.elapsedRealtime()
         consecutiveFailedDispatches = 0
         val token = activeSessionToken
         currentStatusText = if (startGotchaAfterWar) "WAR TERJADWAL → GOTCHA AKTIF" else "START → ${config.targetTimeText}"
@@ -200,7 +194,6 @@ class TimesyncAccessibilityService : AccessibilityService() {
         puzzleAttempts = 0
         t2PopupRetryUsed = false
         lastT2TapElapsedMs = 0L
-        lastTargetUiEventElapsedMs = SystemClock.elapsedRealtime()
         consecutiveFailedDispatches = 0
         val token = activeSessionToken
         val maxDurationMs = config.gotchaMaxMinutes.coerceIn(1, 60) * 60_000L
@@ -212,7 +205,6 @@ class TimesyncAccessibilityService : AccessibilityService() {
             override fun run() {
                 if (!isRunning || token != activeSessionToken) return
                 if (!isTargetStillForeground()) return
-                if (!isTargetUiFresh()) return
                 if (SystemClock.elapsedRealtime() >= gotchaDeadlineElapsedMs) {
                     triggerVibration(shortPulse = true)
                     stopAutomation("GOTCHA AUTO-STOP (${config.gotchaMaxMinutes}m)")
@@ -298,13 +290,11 @@ class TimesyncAccessibilityService : AccessibilityService() {
     private fun runWarClickLoop(config: TimesyncConfig, token: Long) {
         // Start the stale-UI window when execution begins, not while waiting for
         // a target time that may be minutes or hours in the future.
-        lastTargetUiEventElapsedMs = SystemClock.elapsedRealtime()
         val intervalMs = config.repeatIntervalMs.coerceAtLeast(80L)
         val warLoop = object : Runnable {
             override fun run() {
                 if (!isRunning || token != activeSessionToken) return
                 if (!isTargetStillForeground()) return
-                if (!isTargetUiFresh()) return
                 executeTargetSequence(config, token)
                 handler.postDelayed(this, intervalMs)
             }
@@ -427,15 +417,6 @@ class TimesyncAccessibilityService : AccessibilityService() {
         if (consecutiveFailedDispatches >= 4) {
             stopAutomation("AUTO-STOP: SISTEM MENOLAK 4 GESTUR")
         }
-    }
-
-    private fun isTargetUiFresh(): Boolean {
-        val elapsed = SystemClock.elapsedRealtime() - lastTargetUiEventElapsedMs
-        if (lastTargetUiEventElapsedMs > 0L && elapsed >= staleUiTimeoutMs) {
-            stopAutomation("AUTO-STOP: LAYAR TARGET TIDAK BERUBAH")
-            return false
-        }
-        return isRunning
     }
 
     private fun dispatchTap(x: Float, y: Float) {
