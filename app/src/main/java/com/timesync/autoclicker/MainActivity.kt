@@ -203,8 +203,8 @@ class MainActivity : AppCompatActivity() {
 
     private fun updateOffsetBadges(offsetMs: Long) {
         val formatted = formatOffset(offsetMs)
-        binding.tvSyncBadge.text = "WIB • OFFSET $formatted"
-        binding.tvOffsetDetail.text = "Offset terkunci: $formatted (Monotonic)"
+        binding.tvSyncBadge.text = "WIB • ESTIMASI OFFSET $formatted"
+        binding.tvOffsetDetail.text = "HTTP Date beresolusi detik; offset diteruskan dengan jam monotonic (bukan presisi ms)."
     }
 
     private fun formatOffset(offsetMs: Long): String =
