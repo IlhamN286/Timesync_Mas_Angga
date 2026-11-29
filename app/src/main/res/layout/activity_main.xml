@@ -216,7 +216,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:paddingStart="32dp"
-                    android:text="Hanya untuk Shopee/Shopee Lite. Jika indikasi puzzle atau verifikasi terdeteksi, seluruh aksi WAR/GOTCHA dihentikan. CAPTCHA diselesaikan manual."
+                    android:text="Hanya untuk aplikasi Shopee (bukan Shopee Lite). Jika indikasi puzzle atau verifikasi terdeteksi, seluruh aksi WAR/GOTCHA dihentikan. CAPTCHA diselesaikan manual."
                     android:textColor="@color/text_secondary"
                     android:textSize="11sp" />
 
