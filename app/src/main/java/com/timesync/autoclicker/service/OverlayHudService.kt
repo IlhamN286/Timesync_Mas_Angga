@@ -32,6 +32,8 @@ class OverlayHudService : Service() {
     private var hudView: View? = null
     private var markerT1View: View? = null
     private var markerT2View: View? = null
+    private var miniButtonView: Button? = null
+    private lateinit var miniButtonParams: WindowManager.LayoutParams
 
     private lateinit var hudParams: WindowManager.LayoutParams
     private lateinit var t1Params: WindowManager.LayoutParams
@@ -150,7 +152,33 @@ class OverlayHudService : Service() {
             stopSelf()
         }
 
+        hudView!!.findViewById<Button>(R.id.btnHudHide).setOnClickListener {
+            hideHudAndMarkers()
+        }
+
         windowManager.addView(hudView, hudParams)
+
+        // Mini launcher: keeps the service alive while the full HUD and target markers are hidden.
+        miniButtonView = Button(this).apply {
+            text = "TS"
+            textSize = 11f
+            setTextColor(android.graphics.Color.WHITE)
+            backgroundTintList = android.content.res.ColorStateList.valueOf(android.graphics.Color.rgb(32, 116, 190))
+            setOnClickListener { showHudAndMarkers() }
+        }
+        miniButtonParams = WindowManager.LayoutParams(
+            dpToPx(44),
+            dpToPx(44),
+            overlayType,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START
+            x = 12
+            y = 220
+        }
+        windowManager.addView(miniButtonView, miniButtonParams)
+        miniButtonView?.visibility = View.GONE
 
         // 2. Marker T1 (Selalu tampil)
         markerT1View = LayoutInflater.from(this).inflate(R.layout.overlay_marker, null).apply {
@@ -195,6 +223,32 @@ class OverlayHudService : Service() {
             }
             windowManager.addView(markerT2View, t2Params)
         }
+    }
+
+    private fun hideHudAndMarkers() {
+        hudView?.visibility = View.GONE
+        markerT1View?.visibility = View.GONE
+        markerT2View?.visibility = View.GONE
+        miniButtonView?.visibility = View.VISIBLE
+        currentStatusForNotification("HUD DISEMBUNYIKAN • OTOMATISASI TETAP BERJALAN")
+    }
+
+    private fun showHudAndMarkers() {
+        miniButtonView?.visibility = View.GONE
+        hudView?.visibility = View.VISIBLE
+        markerT1View?.visibility = View.VISIBLE
+        markerT2View?.visibility = View.VISIBLE
+    }
+
+    private fun currentStatusForNotification(message: String) {
+        val notificationManager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        val notification = NotificationCompat.Builder(this, "timesync_hud_channel")
+            .setSmallIcon(R.drawable.ic_timesync_logo)
+            .setContentTitle("Timesync tetap aktif")
+            .setContentText(message)
+            .setOngoing(true)
+            .build()
+        notificationManager.notify(1001, notification)
     }
 
     private fun saveCurrentMarkerCoordinates() {
@@ -250,9 +304,11 @@ class OverlayHudService : Service() {
         hudView?.let { runCatching { windowManager.removeView(it) } }
         markerT1View?.let { runCatching { windowManager.removeView(it) } }
         markerT2View?.let { runCatching { windowManager.removeView(it) } }
+        miniButtonView?.let { runCatching { windowManager.removeView(it) } }
         hudView = null
         markerT1View = null
         markerT2View = null
+        miniButtonView = null
     }
 
     private fun dpToPx(dp: Int): Int =
