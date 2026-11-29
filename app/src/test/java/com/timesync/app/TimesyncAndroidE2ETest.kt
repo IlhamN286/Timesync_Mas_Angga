@@ -1,491 +1,130 @@
-package com.timesync.app
+package com.timesync.autoclicker
 
-import android.graphics.Rect
-import android.os.Handler
-import android.os.Looper
-import org.robolectric.RobolectricTestRunner
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.isActive
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.test.StandardTestDispatcher
-import kotlinx.coroutines.test.advanceTimeBy
-import kotlinx.coroutines.test.advanceUntilIdle
-import kotlinx.coroutines.test.runTest
+import android.content.Context
+import android.view.accessibility.AccessibilityNodeInfo
+import com.timesync.autoclicker.engine.PuzzleSolverEngine
+import com.timesync.autoclicker.model.RunMode
+import com.timesync.autoclicker.model.TargetApp
+import com.timesync.autoclicker.model.TimesyncConfig
+import com.timesync.autoclicker.util.PrefsManager
+import com.timesync.autoclicker.util.TimeSyncManager
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.robolectric.Shadows.shadowOf
-import kotlin.math.abs
-import kotlin.random.Random
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+import java.util.Calendar
+import java.util.TimeZone
 
-interface VirtualClockSource {
-    fun currentMs(): Long
-}
-
-data class AndroidDispatchPlan(
-    val targetPackage: String,
-    val targetWibEpochMs: Long,
-    val clockOffsetMs: Long,
-    val t1CorrectionMs: Long,
-    val warTriggerClockMs: Long,
-    val baseX: Float,
-    val baseY: Float,
-    val buttonBounds: Rect,
-    val gotchaMinMs: Long = 180L,
-    val gotchaMaxMs: Long = 320L,
-    val maxDurationMs: Long = 600_000L,
-    val staleUiTimeoutMs: Long = 12_000L
-)
-
-data class AndroidTapEvent(
-    val atMs: Long,
-    val x: Float,
-    val y: Float,
-    val phase: String,
-    val intervalMs: Long?
-)
-
-
-class AndroidPreWarmer(
-    private val clock: VirtualClockSource,
-    private val scope: CoroutineScope,
-    private val mainHandler: Handler = Handler(Looper.getMainLooper()),
-    private val sourceUrl: String = "ntp.bmkg.go.id",
-    private val offsetFetcher: (url: String) -> Long
-) {
-    private var prewarmJob: Job? = null
-    private var syncedOffsetMs: Long = 0L
-    private var lastSyncMs: Long = -10_000L
-
-    fun currentWibEpochMs(): Long = clock.currentMs() + syncedOffsetMs
-
-    fun startPreWarm(
-        targetPackage: String,
-        targetWibEpochMs: Long,
-        t1CorrectionMs: Long,
-        t1X: Float,
-        t1Y: Float,
-        buttonBounds: Rect,
-        onPrewarmTick: (secondsRemaining: Long, plan: AndroidDispatchPlan) -> Unit,
-        onPlanReady: (AndroidDispatchPlan) -> Unit
-    ) {
-        prewarmJob?.cancel()
-        prewarmJob = scope.launch {
-            while (isActive) {
-                val remainingWibMs = targetWibEpochMs - currentWibEpochMs()
-                val remainingSec = remainingWibMs / 1000L
-
-                if (remainingWibMs <= 5_000L) {
-                    if (clock.currentMs() - lastSyncMs >= 2_000L) {
-                        syncedOffsetMs = offsetFetcher(sourceUrl)
-                        lastSyncMs = clock.currentMs()
-                    }
-
-                    val adjustedTargetWibMs = targetWibEpochMs - syncedOffsetMs - t1CorrectionMs
-                    val deltaMs = adjustedTargetWibMs - currentWibEpochMs()
-                    val triggerClockMs = clock.currentMs() + deltaMs
-
-                    val plan = AndroidDispatchPlan(
-                        targetPackage = targetPackage,
-                        targetWibEpochMs = targetWibEpochMs,
-                        clockOffsetMs = syncedOffsetMs,
-                        t1CorrectionMs = t1CorrectionMs,
-                        warTriggerClockMs = triggerClockMs,
-                        baseX = t1X,
-                        baseY = t1Y,
-                        buttonBounds = Rect(buttonBounds)
-                    )
-
-                    if (remainingSec in 1L..5L) {
-                        onPrewarmTick(remainingSec, plan)
-                    }
-                    if (remainingWibMs <= 1_000L) {
-                        onPlanReady(plan)
-                        break
-                    }
-                }
-                delay(50L)
-            }
-        }
-    }
-
-    fun stop() {
-        prewarmJob?.cancel()
-        prewarmJob = null
-    }
-}
-
-class AndroidAccessibilityServiceE2E(
-    private val clock: VirtualClockSource,
-    private val scope: CoroutineScope,
-    private val mainHandler: Handler = Handler(Looper.getMainLooper()),
-    private val random: Random = Random(2026),
-    private val foregroundPackage: () -> String,
-    private val isPaymentPage: () -> Boolean,
-    private val isBlockingModal: () -> Boolean = { false },
-    private val lastUiActivityMsProvider: () -> Long = { clock.currentMs() },
-    private val gestureDispatchAcceptedProvider: () -> Boolean = { true },
-    private val onGestureTap: (AndroidTapEvent) -> Unit,
-    private val onStop: (reason: String) -> Unit
-) {
-    private val supportedPackages = setOf(
-        "com.shopee.lite.id",
-        "com.shopee.id",
-        "com.tokopedia.tkpd"
-    )
-
-    private var job: Job? = null
-    private var active = false
-    private var stopReason: String? = null
-    private var consecutiveRejects = 0
-
-    fun execute(plan: AndroidDispatchPlan, enableGotchaMicroJitter: Boolean = true) {
-        if (plan.targetPackage !in supportedPackages) {
-            stopInternal("UNSUPPORTED_PACKAGE")
-            return
-        }
-        job?.cancel()
-        active = true
-        stopReason = null
-        consecutiveRejects = 0
-
-        job = scope.launch {
-            val startedAtMs = clock.currentMs()
-
-            while (isActive && clock.currentMs() < plan.warTriggerClockMs) {
-                if (!isSafe(plan, startedAtMs, checkStaleUi = false)) return@launch
-                delay(1L)
-            }
-
-            if (!isSafe(plan, startedAtMs, checkStaleUi = false)) return@launch
-
-            emitTap(
-                AndroidTapEvent(
-                    atMs = clock.currentMs(),
-                    x = plan.baseX,
-                    y = plan.baseY,
-                    phase = "WAR",
-                    intervalMs = null
-                )
-            )
-
-            var count = 0
-            while (isActive && isSafe(plan, startedAtMs, checkStaleUi = true)) {
-                val (tx, ty) = if (enableGotchaMicroJitter) {
-                    computeClampedPointInRect(plan.baseX, plan.baseY, plan.buttonBounds, radiusPx = 3f)
-                } else {
-                    plan.baseX to plan.baseY
-                }
-
-                if (!gestureDispatchAcceptedProvider()) {
-                    consecutiveRejects++
-                    if (consecutiveRejects >= 4) {
-                        stopInternal("GESTURE_BLOCKED_OR_UI_FROZEN")
-                        return@launch
-                    }
-                } else {
-                    consecutiveRejects = 0
-                }
-
-                val stepDelay = random.nextLong(plan.gotchaMinMs, plan.gotchaMaxMs + 1L)
-                emitTap(
-                    AndroidTapEvent(
-                        atMs = clock.currentMs(),
-                        x = tx,
-                        y = ty,
-                        phase = "GOTCHA",
-                        intervalMs = stepDelay
-                    )
-                )
-                count++
-
-                val pauseMs = if (count % 8 == 0) 150L else 0L
-                val deadlineMs = (clock.currentMs() + stepDelay + pauseMs)
-                    .coerceAtMost(startedAtMs + plan.maxDurationMs)
-
-                while (isActive && clock.currentMs() < deadlineMs) {
-                    if (!isSafe(plan, startedAtMs, checkStaleUi = true)) return@launch
-                    val chunk = (deadlineMs - clock.currentMs()).coerceAtMost(20L)
-                    delay(chunk)
-                }
-
-                if (clock.currentMs() - startedAtMs >= plan.maxDurationMs) {
-                    stopInternal("MAX_DURATION_10_MIN")
-                    return@launch
-                }
-            }
-        }
-    }
-
-    private fun isSafe(plan: AndroidDispatchPlan, startedAtMs: Long, checkStaleUi: Boolean): Boolean {
-        if (!active) return false
-        if (foregroundPackage() != plan.targetPackage) {
-            stopInternal("PACKAGE_CHANGED")
-            return false
-        }
-        if (isPaymentPage()) {
-            stopInternal("PAYMENT_PAGE_DETECTED")
-            return false
-        }
-        if (isBlockingModal()) {
-            stopInternal("BLOCKING_MODAL_DETECTED")
-            return false
-        }
-        val now = clock.currentMs()
-        if (now - startedAtMs >= plan.maxDurationMs) {
-            stopInternal("MAX_DURATION_10_MIN")
-            return false
-        }
-        if (checkStaleUi && (now - lastUiActivityMsProvider()) >= plan.staleUiTimeoutMs) {
-            stopInternal("UI_FROZEN_STALE_SCREEN")
-            return false
-        }
-        return true
-    }
-
-    private fun computeClampedPointInRect(
-        baseX: Float,
-        baseY: Float,
-        bounds: Rect,
-        radiusPx: Float
-    ): Pair<Float, Float> {
-        val dx = random.nextFloat() * (radiusPx * 2f) - radiusPx
-        val dy = random.nextFloat() * (radiusPx * 2f) - radiusPx
-
-        val minX = (bounds.left + 4).toFloat()
-        val maxX = (bounds.right - 4).toFloat().coerceAtLeast(minX)
-        val minY = (bounds.top + 4).toFloat()
-        val maxY = (bounds.bottom - 4).toFloat().coerceAtLeast(minY)
-
-        return (baseX + dx).coerceIn(minX, maxX) to (baseY + dy).coerceIn(minY, maxY)
-    }
-
-    private fun emitTap(event: AndroidTapEvent) {
-        onGestureTap(event)
-    }
-
-    private fun stopInternal(reason: String) {
-        if (!active) return
-        active = false
-        stopReason = reason
-        job?.cancel()
-        job = null
-        onStop(reason)
-    }
-
-    fun isRunning(): Boolean = active
-    fun getStopReason(): String? = stopReason
-}
-
-@OptIn(ExperimentalCoroutinesApi::class)
 @RunWith(RobolectricTestRunner::class)
-class TimesyncAndroidE2ETest {
+@Config(sdk = [34])
+class TimesyncCoreTest {
 
-    private fun flushMainLooper() {
-        shadowOf(Looper.getMainLooper()).idle()
+    @Test
+    fun `saved clock offset is not trusted after process initialization`() {
+        TimeSyncManager.initializeWithOffset(1234L)
+        assertFalse(TimeSyncManager.isSyncReady)
+        assertEquals(0L, TimeSyncManager.lockedOffsetMs)
     }
 
     @Test
-    fun `all three target packages enforce guard and stop immediately on package switch`() = runTest {
-        val targetPackages = listOf(
-            "com.shopee.lite.id",
-            "com.shopee.id",
-            "com.tokopedia.tkpd"
-        )
-
-        for (pkg in targetPackages) {
-            val startOffset = testScheduler.currentTime
-            val clock = object : VirtualClockSource {
-                override fun currentMs(): Long = testScheduler.currentTime - startOffset
-            }
-
-            var currentFg = pkg
-            val taps = mutableListOf<AndroidTapEvent>()
-            var stopReason: String? = null
-
-            val preWarmer = AndroidPreWarmer(
-                clock = clock,
-                scope = CoroutineScope(SupervisorJob() + StandardTestDispatcher(testScheduler)),
-                offsetFetcher = { 0L }
-            )
-
-            val service = AndroidAccessibilityServiceE2E(
-                clock = clock,
-                scope = CoroutineScope(SupervisorJob() + StandardTestDispatcher(testScheduler)),
-                random = Random(11),
-                foregroundPackage = { currentFg },
-                isPaymentPage = { false },
-                onGestureTap = { taps.add(it) },
-                onStop = { stopReason = it }
-            )
-
-            val bounds = Rect(300, 1700, 780, 1850)
-            preWarmer.startPreWarm(
-                targetPackage = pkg,
-                targetWibEpochMs = 6_000L,
-                t1CorrectionMs = 0L,
-                t1X = 540f,
-                t1Y = 1775f,
-                buttonBounds = bounds,
-                onPrewarmTick = { _, _ -> },
-                onPlanReady = { plan -> service.execute(plan) }
-            )
-
-            advanceTimeBy(6_500L)
-            flushMainLooper()
-
-            assertTrue(service.isRunning())
-            assertTrue(taps.any { it.phase == "WAR" })
-            val countBeforeSwitch = taps.size
-
-            currentFg = "com.android.launcher3"
-            advanceTimeBy(60L)
-            advanceUntilIdle()
-            flushMainLooper()
-
-            assertFalse(service.isRunning())
-            assertEquals("PACKAGE_CHANGED", stopReason)
-            assertEquals(countBeforeSwitch, taps.size)
-            preWarmer.stop()
+    fun `target time parser rejects malformed and out of range values`() {
+        TimeSyncManager.initializeWithOffset(0L)
+        org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
+            TimeSyncManager.computeTargetEpochMs("25:61:00:000", 0L)
+        }
+        org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
+            TimeSyncManager.computeTargetEpochMs("12:00:00", 0L)
         }
     }
 
     @Test
-    fun `stops automatically when UI freezes stale screen or blocking modal appears`() = runTest {
-        val virtualClock = object : VirtualClockSource {
-            override fun currentMs(): Long = testScheduler.currentTime
+    fun `a corrected target that has already passed rolls to the next day`() {
+        TimeSyncManager.initializeWithOffset(0L)
+        val now = TimeSyncManager.currentWibEpochMs()
+        val calendar = Calendar.getInstance(TimeZone.getTimeZone("Asia/Jakarta")).apply {
+            timeInMillis = now - 5_000L
         }
-
-        var lastUiActivityAt = 0L
-        var blockingModal = false
-        val taps = mutableListOf<AndroidTapEvent>()
-        var stoppedReason: String? = null
-
-        val preWarmer = AndroidPreWarmer(
-            clock = virtualClock,
-            scope = CoroutineScope(SupervisorJob() + StandardTestDispatcher(testScheduler)),
-            offsetFetcher = { 0L }
+        val targetText = String.format(
+            java.util.Locale.US,
+            "%02d:%02d:%02d:%03d",
+            calendar.get(Calendar.HOUR_OF_DAY),
+            calendar.get(Calendar.MINUTE),
+            calendar.get(Calendar.SECOND),
+            calendar.get(Calendar.MILLISECOND)
         )
 
-        val service = AndroidAccessibilityServiceE2E(
-            clock = virtualClock,
-            scope = CoroutineScope(SupervisorJob() + StandardTestDispatcher(testScheduler)),
-            random = Random(99),
-            foregroundPackage = { "com.shopee.lite.id" },
-            isPaymentPage = { false },
-            isBlockingModal = { blockingModal },
-            lastUiActivityMsProvider = { lastUiActivityAt },
-            onGestureTap = {
-                taps.add(it)
-                if (it.phase == "WAR") lastUiActivityAt = it.atMs
-            },
-            onStop = { stoppedReason = it }
-        )
-
-        val rect = Rect(350, 1750, 750, 1900)
-        preWarmer.startPreWarm(
-            targetPackage = "com.shopee.lite.id",
-            targetWibEpochMs = 6_000L,
-            t1CorrectionMs = 0L,
-            t1X = 550f,
-            t1Y = 1825f,
-            buttonBounds = rect,
-            onPrewarmTick = { _, _ -> },
-            onPlanReady = { plan -> service.execute(plan) }
-        )
-
-        advanceTimeBy(18_500L)
-        advanceUntilIdle()
-        flushMainLooper()
-
-        assertFalse(service.isRunning())
-        assertEquals("UI_FROZEN_STALE_SCREEN", stoppedReason)
-        preWarmer.stop()
+        val target = TimeSyncManager.computeTargetEpochMs(targetText, 0L)
+        assertTrue("Past target must never trigger immediately", target > now + 23L * 60L * 60L * 1000L)
     }
 
     @Test
-    fun `prewarmer H-5 to H-1 and service WAR plus GOTCHA with real Rect and Looper`() = runTest {
-        val virtualClock = object : VirtualClockSource {
-            override fun currentMs(): Long = testScheduler.currentTime
+    fun `target calibration correction is applied in milliseconds`() {
+        TimeSyncManager.initializeWithOffset(0L)
+        val now = TimeSyncManager.currentWibEpochMs()
+        val calendar = Calendar.getInstance(TimeZone.getTimeZone("Asia/Jakarta")).apply {
+            timeInMillis = now + 60L * 60L * 1000L
         }
+        val targetText = String.format(
+            java.util.Locale.US,
+            "%02d:%02d:%02d:%03d",
+            calendar.get(Calendar.HOUR_OF_DAY),
+            calendar.get(Calendar.MINUTE),
+            calendar.get(Calendar.SECOND),
+            calendar.get(Calendar.MILLISECOND)
+        )
+        val expected = calendar.timeInMillis - 35L
+        val actual = TimeSyncManager.computeTargetEpochMs(targetText, -35L)
+        assertEquals(expected, actual)
+    }
 
-        val targetWibMs = 10_000L
-        var activePackage = "com.shopee.lite.id"
-        var paymentDetected = false
-        var usedUrl = ""
-
-        val ticksObserved = mutableListOf<Long>()
-        val taps = mutableListOf<AndroidTapEvent>()
-        var stoppedReason: String? = null
-
-        val preWarmer = AndroidPreWarmer(
-            clock = virtualClock,
-            scope = CoroutineScope(SupervisorJob() + StandardTestDispatcher(testScheduler)),
-            offsetFetcher = { url ->
-                usedUrl = url
-                0L
-            }
+    @Test
+    fun `configuration round trips through the active preference repository`() {
+        val context = RuntimeEnvironment.getApplication<Context>()
+        context.getSharedPreferences("timesync_v3_prefs", Context.MODE_PRIVATE)
+            .edit().clear().commit()
+        val prefs = PrefsManager(context)
+        val expected = TimesyncConfig(
+            targetApp = TargetApp.SHOPEE,
+            runMode = RunMode.GOTCHA,
+            targetTimeText = "19:30:05:125",
+            t1CorrectionMs = -42L,
+            t1ToT2DelayMs = 140L,
+            gotchaMaxMinutes = 7,
+            puzzleEnabled = true,
+            autoStopOnPayment = true
         )
 
-        val service = AndroidAccessibilityServiceE2E(
-            clock = virtualClock,
-            scope = CoroutineScope(SupervisorJob() + StandardTestDispatcher(testScheduler)),
-            random = Random(77),
-            foregroundPackage = { activePackage },
-            isPaymentPage = { paymentDetected },
-            onGestureTap = { taps.add(it) },
-            onStop = { stoppedReason = it }
-        )
+        prefs.saveConfig(expected)
+        val actual = prefs.loadConfig()
+        assertEquals(expected.targetApp, actual.targetApp)
+        assertEquals(expected.runMode, actual.runMode)
+        assertEquals(expected.targetTimeText, actual.targetTimeText)
+        assertEquals(expected.t1CorrectionMs, actual.t1CorrectionMs)
+        assertEquals(expected.t1ToT2DelayMs, actual.t1ToT2DelayMs)
+        assertEquals(expected.gotchaMaxMinutes, actual.gotchaMaxMinutes)
+        assertTrue(actual.puzzleEnabled)
+        assertTrue(actual.autoStopOnPayment)
+    }
 
-        val actionButtonRect = Rect(350, 1750, 750, 1900)
-        val t1X = 550f
-        val t1Y = 1825f
-
-        preWarmer.startPreWarm(
-            targetPackage = "com.shopee.lite.id",
-            targetWibEpochMs = targetWibMs,
-            t1CorrectionMs = 0L,
-            t1X = t1X,
-            t1Y = t1Y,
-            buttonBounds = actionButtonRect,
-            onPrewarmTick = { secRem, _ -> ticksObserved.add(secRem) },
-            onPlanReady = { plan -> service.execute(plan) }
-        )
-
-        advanceTimeBy(10_600L)
-        flushMainLooper()
-
-        assertEquals("ntp.bmkg.go.id", usedUrl)
-        assertTrue(ticksObserved.containsAll(listOf(5L, 4L, 3L, 2L, 1L)))
-
-        val warTap = taps.firstOrNull { it.phase == "WAR" }
-        assertTrue(warTap != null)
-        assertEquals(10_000L, warTap!!.atMs)
-        assertEquals(t1X, warTap.x, 0.001f)
-        assertEquals(t1Y, warTap.y, 0.001f)
-
-        val gotchaTaps = taps.filter { it.phase == "GOTCHA" }
-        assertTrue(gotchaTaps.isNotEmpty())
-        gotchaTaps.forEach { tap ->
-            assertTrue(actionButtonRect.contains(tap.x.toInt(), tap.y.toInt()))
-            assertTrue(abs(tap.x - t1X) <= 3.001f)
-            assertTrue(abs(tap.y - t1Y) <= 3.001f)
-            assertTrue(tap.intervalMs in 180L..320L)
+    @Test
+    fun `puzzle keyword is detected for guard handoff without attempting a solve`() {
+        val node = AccessibilityNodeInfo.obtain()
+        try {
+            node.contentDescription = "Puzzle CAPTCHA"
+            val result = PuzzleSolverEngine.scanWindowForPuzzle(
+                rootNode = node,
+                fallbackStartX = 0f,
+                fallbackEndX = 0f,
+                fallbackY = 0f
+            )
+            assertTrue(result.detected)
+            assertFalse(result.confidenceHigh)
+        } finally {
+            node.recycle()
         }
-
-        paymentDetected = true
-        advanceTimeBy(60L)
-        advanceUntilIdle()
-        flushMainLooper()
-
-        assertFalse(service.isRunning())
-        assertEquals("PAYMENT_PAGE_DETECTED", stoppedReason)
-        preWarmer.stop()
     }
 }
