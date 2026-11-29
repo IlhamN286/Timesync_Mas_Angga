@@ -50,16 +50,24 @@ class TimesyncAccessibilityService : AccessibilityService() {
 
     // Penanda halaman pembayaran akhir (bukan halaman checkout "Buat Pesanan").
     // Gunakan kombinasi beberapa penanda agar tidak berhenti pada ringkasan checkout.
-    private val paymentScreenMarkers = listOf(
+    // High-confidence markers are sufficient on their own. More generic labels
+    // require a combination so checkout summaries do not trigger a false stop.
+    private val strongPaymentScreenMarkers = listOf(
         "bayar dalam",
         "virtual account",
         "no. rekening",
         "nomor rekening",
-        "transfer bank",
         "jatuh tempo",
         "kode pembayaran",
         "payment code",
-        "payment due"
+        "payment due",
+        "batas waktu pembayaran"
+    )
+    private val supportingPaymentScreenMarkers = listOf(
+        "transfer bank",
+        "metode pembayaran",
+        "rincian pembayaran",
+        "payment method"
     )
 
     private val priceChangedKeywords = listOf(
@@ -360,10 +368,12 @@ class TimesyncAccessibilityService : AccessibilityService() {
         }
         walk(root, 0)
         val screenText = visibleText.toString()
-        val markerCount = paymentScreenMarkers.count { screenText.contains(it) }
-        // Dua atau lebih penanda khas mengidentifikasi halaman VA/pembayaran.
-        // "Buat Pesanan" atau teks harga saja tidak pernah cukup untuk STOP.
-        return markerCount >= 2
+        val hasStrongPaymentMarker = strongPaymentScreenMarkers.any { screenText.contains(it) }
+        val supportingMarkerCount = supportingPaymentScreenMarkers.count { screenText.contains(it) }
+        // A single high-confidence payment instruction stops immediately;
+        // generic checkout/payment labels need at least two supporting signals.
+        // "Buat Pesanan" or price text alone never triggers STOP.
+        return hasStrongPaymentMarker || supportingMarkerCount >= 2
     }
 
     /**
