@@ -121,41 +121,42 @@ object TimeSyncManager {
         }
     }
 
-    private fun queryNtp(host: String): Probe = try {
-        val sample = run {
-        val address = InetAddress.getByName(host)
-        val request = ByteArray(PACKET_SIZE)
-        request[0] = 0x23 // LI=0, VN=4, client mode
+    private fun queryNtp(host: String): Probe {
+        val result = runCatching {
+            val address = InetAddress.getByName(host)
+            val request = ByteArray(PACKET_SIZE)
+            request[0] = 0x23 // LI=0, VN=4, client mode
 
-        DatagramSocket().use { socket ->
-            socket.soTimeout = 1_800
-            val t1Wall = System.currentTimeMillis()
-            val t1Mono = SystemClock.elapsedRealtime()
-            writeTimestamp(request, 40, t1Wall)
-            socket.send(DatagramPacket(request, request.size, address, NTP_PORT))
-            val response = ByteArray(PACKET_SIZE)
-            socket.receive(DatagramPacket(response, response.size))
-            val rtt = (SystemClock.elapsedRealtime() - t1Mono).coerceAtLeast(0L)
-            // Derive receive wall time from the monotonic RTT so a device wall-clock
-            // adjustment during the probe cannot corrupt the NTP offset calculation.
-            val t4Wall = t1Wall + rtt
-            val mode = response[0].toInt() and 0x7
-            val leapIndicator = (response[0].toInt() ushr 6) and 0x3
-            val stratum = response[1].toInt() and 0xff
-            require(leapIndicator != 3) { "Server NTP belum tersinkron dari $host" }
-            require(mode == 4 || mode == 5) { "Mode NTP tidak valid dari $host" }
-            require(stratum in 1..15) { "Stratum NTP tidak valid dari $host" }
-            val t2 = readTimestamp(response, 32)
-            val t3 = readTimestamp(response, 40)
-            require(t2 > 0L && t3 >= t2) { "Timestamp NTP tidak valid dari $host" }
-            val serverProcessing = t3 - t2
-            val networkDelay = (rtt - serverProcessing).coerceAtLeast(0L)
-            val offset = ((t2 - t1Wall) + (t3 - t4Wall)) / 2L
-            Sample(offset, rtt, networkDelay)
+            DatagramSocket().use { socket ->
+                socket.soTimeout = 1_800
+                val t1Wall = System.currentTimeMillis()
+                val t1Mono = SystemClock.elapsedRealtime()
+                writeTimestamp(request, 40, t1Wall)
+                socket.send(DatagramPacket(request, request.size, address, NTP_PORT))
+                val response = ByteArray(PACKET_SIZE)
+                socket.receive(DatagramPacket(response, response.size))
+                val rtt = (SystemClock.elapsedRealtime() - t1Mono).coerceAtLeast(0L)
+                // Derive receive wall time from monotonic RTT to avoid wall-clock jumps.
+                val t4Wall = t1Wall + rtt
+                val mode = response[0].toInt() and 0x7
+                val leapIndicator = (response[0].toInt() ushr 6) and 0x3
+                val stratum = response[1].toInt() and 0xff
+                require(leapIndicator != 3) { "Server NTP belum tersinkron dari $host" }
+                require(mode == 4 || mode == 5) { "Mode NTP tidak valid dari $host" }
+                require(stratum in 1..15) { "Stratum NTP tidak valid dari $host" }
+                val t2 = readTimestamp(response, 32)
+                val t3 = readTimestamp(response, 40)
+                require(t2 > 0L && t3 >= t2) { "Timestamp NTP tidak valid dari $host" }
+                val serverProcessing = t3 - t2
+                val networkDelay = (rtt - serverProcessing).coerceAtLeast(0L)
+                val offset = ((t2 - t1Wall) + (t3 - t4Wall)) / 2L
+                Sample(offset, rtt, networkDelay)
+            }
         }
-        Probe(host, sample, null)
-    } catch (error: Exception) {
-        Probe(host, null, error.message ?: error.javaClass.simpleName)
+        return result.fold(
+            onSuccess = { Probe(host, it, null) },
+            onFailure = { Probe(host, null, it.message ?: it.javaClass.simpleName) }
+        )
     }
 
     private fun readTimestamp(packet: ByteArray, offset: Int): Long {
