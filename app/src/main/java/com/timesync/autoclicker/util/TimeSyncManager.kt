@@ -35,7 +35,7 @@ object TimeSyncManager {
     }
 
     fun formatWib(epochMs: Long = currentWibEpochMs()): String {
-        val sdf = SimpleDateFormat("HH:mm:ss:SSS", Locale.US)
+        val sdf = SimpleDateFormat("HH:mm:ss.SSS", Locale.US)
         sdf.timeZone = wibZone
         return sdf.format(epochMs)
     }
