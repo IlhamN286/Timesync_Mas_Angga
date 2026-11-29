@@ -137,10 +137,10 @@ class AndroidPreWarmer(
                     )
 
                     if (remainingSec in 1L..5L) {
-                        mainHandler.post { onPrewarmTick(remainingSec, plan) }
+                        onPrewarmTick(remainingSec, plan)
                     }
                     if (remainingWibMs <= 1_000L) {
-                        mainHandler.post { onPlanReady(plan) }
+                        onPlanReady(plan)
                         break
                     }
                 }
@@ -301,7 +301,7 @@ class AndroidAccessibilityServiceE2E(
     }
 
     private fun emitTap(event: AndroidTapEvent) {
-        mainHandler.post { onGestureTap(event) }
+        onGestureTap(event)
     }
 
     private fun stopInternal(reason: String) {
@@ -310,7 +310,7 @@ class AndroidAccessibilityServiceE2E(
         stopReason = reason
         job?.cancel()
         job = null
-        mainHandler.post { onStop(reason) }
+        onStop(reason)
     }
 
     fun isRunning(): Boolean = active
