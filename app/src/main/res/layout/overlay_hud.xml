@@ -1,108 +1,111 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    android:layout_width="wrap_content"
+    android:layout_width="320dp"
     android:layout_height="wrap_content"
     android:background="@drawable/bg_hud_pill"
     android:gravity="center_vertical"
-    android:orientation="horizontal"
-    android:paddingHorizontal="12dp"
-    android:paddingVertical="8dp">
+    android:orientation="vertical"
+    android:padding="8dp">
 
     <LinearLayout
-        android:id="@+id/hudDragHandle"
-        android:layout_width="wrap_content"
+        android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:orientation="vertical"
-        android:paddingEnd="10dp">
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
 
-        <TextView
-            android:id="@+id/tvHudClock"
-            android:layout_width="wrap_content"
+        <LinearLayout
+            android:id="@+id/hudDragHandle"
+            android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:fontFamily="monospace"
-            android:text="12:00:00.000"
-            android:textColor="#00E5FF"
-            android:textSize="14sp"
-            android:textStyle="bold" />
+            android:layout_weight="1"
+            android:orientation="vertical"
+            android:paddingEnd="8dp">
 
-        <TextView
-            android:id="@+id/tvHudStatus"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="READY • WAR + PUZZLE"
-            android:textColor="#F0F6FC"
+            <TextView
+                android:id="@+id/tvHudClock"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:fontFamily="monospace"
+                android:text="12:00:00.000"
+                android:textColor="#00E5FF"
+                android:textSize="16sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/tvHudStatus"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:maxLines="1"
+                android:ellipsize="end"
+                android:text="READY • WAR + PUZZLE"
+                android:textColor="#F0F6FC"
+                android:textSize="10sp" />
+        </LinearLayout>
+
+        <Button
+            android:id="@+id/btnHudTimeAdjust"
+            android:layout_width="48dp"
+            android:layout_height="36dp"
+            android:backgroundTint="#1F6FEB"
+            android:minWidth="0dp"
+            android:padding="0dp"
+            android:text="EDIT"
+            android:textColor="#FFFFFF"
             android:textSize="10sp" />
+
+        <Button
+            android:id="@+id/btnHudHide"
+            android:layout_width="38dp"
+            android:layout_height="36dp"
+            android:layout_marginStart="4dp"
+            android:backgroundTint="#30363D"
+            android:minWidth="0dp"
+            android:padding="0dp"
+            android:text="−"
+            android:textColor="#F0F6FC"
+            android:textSize="18sp" />
+
+        <Button
+            android:id="@+id/btnHudClose"
+            android:layout_width="38dp"
+            android:layout_height="36dp"
+            android:layout_marginStart="4dp"
+            android:backgroundTint="#30363D"
+            android:minWidth="0dp"
+            android:padding="0dp"
+            android:text="✕"
+            android:textColor="#F0F6FC"
+            android:textSize="12sp" />
     </LinearLayout>
 
-    <Button
-        android:id="@+id/btnHudTimeAdjust"
-        android:layout_width="wrap_content"
-        android:layout_height="34dp"
-        android:layout_marginEnd="6dp"
-        android:backgroundTint="#1F6FEB"
-        android:minWidth="48dp"
-        android:paddingHorizontal="6dp"
-        android:text="EDIT"
-        android:textColor="#FFFFFF"
-        android:textSize="10sp" />
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="4dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
 
-    <Button
-        android:id="@+id/btnHudStart"
-        android:layout_width="wrap_content"
-        android:layout_height="34dp"
-        android:layout_marginEnd="6dp"
-        android:backgroundTint="#2EA043"
-        android:minWidth="58dp"
-        android:paddingHorizontal="8dp"
-        android:text="START"
-        android:textColor="#FFFFFF"
-        android:textSize="11sp"
-        android:textStyle="bold" />
+        <Switch
+            android:id="@+id/switchHudGotcha"
+            android:layout_width="0dp"
+            android:layout_height="40dp"
+            android:layout_weight="1"
+            android:showText="false"
+            android:text="GOTCHA SETELAH WAR"
+            android:textColor="#FFB86C"
+            android:textSize="11sp" />
 
-    <Button
-        android:id="@+id/btnHudGotcha"
-        android:layout_width="wrap_content"
-        android:layout_height="34dp"
-        android:layout_marginEnd="6dp"
-        android:backgroundTint="#FF7B00"
-        android:minWidth="66dp"
-        android:paddingHorizontal="8dp"
-        android:text="GOTCHA"
-        android:textColor="#FFFFFF"
-        android:textSize="11sp"
-        android:textStyle="bold" />
-
-    <Button
-        android:id="@+id/btnHudStop"
-        android:layout_width="wrap_content"
-        android:layout_height="34dp"
-        android:layout_marginEnd="6dp"
-        android:backgroundTint="#F85149"
-        android:minWidth="58dp"
-        android:paddingHorizontal="8dp"
-        android:text="STOP"
-        android:textColor="#FFFFFF"
-        android:textSize="11sp"
-        android:textStyle="bold" />
-
-    <Button
-        android:id="@+id/btnHudHide"
-        android:layout_width="32dp"
-        android:layout_height="34dp"
-        android:layout_marginEnd="4dp"
-        android:backgroundTint="#30363D"
-        android:padding="0dp"
-        android:text="−"
-        android:textColor="#F0F6FC"
-        android:textSize="18sp" />
-
-    <Button
-        android:id="@+id/btnHudClose"
-        android:layout_width="32dp"
-        android:layout_height="34dp"
-        android:backgroundTint="#30363D"
-        android:padding="0dp"
-        android:text="✕"
-        android:textColor="#F0F6FC"
-        android:textSize="12sp" />
+        <Button
+            android:id="@+id/btnHudStartStop"
+            android:layout_width="112dp"
+            android:layout_height="40dp"
+            android:layout_marginStart="6dp"
+            android:backgroundTint="#2EA043"
+            android:minWidth="0dp"
+            android:paddingHorizontal="8dp"
+            android:text="START"
+            android:textColor="#FFFFFF"
+            android:textSize="12sp"
+            android:textStyle="bold" />
+    </LinearLayout>
 </LinearLayout>
