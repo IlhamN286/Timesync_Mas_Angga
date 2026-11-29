@@ -45,12 +45,18 @@ class TimesyncAccessibilityService : AccessibilityService() {
     @Volatile private var activeTargetPackage: String? = null
     @Volatile private var activeConfig: TimesyncConfig? = null
 
-    // Hindari label checkout seperti "Buat Pesanan" atau ringkasan harga:
-    // keduanya dapat muncul sebelum halaman pembayaran sungguhan.
-    private val paymentKeywords = listOf(
-        "virtual account", "kode pembayaran", "bayar dalam",
-        "masukkan metode pembayaran", "pembayaran berhasil",
-        "payment confirmation", "payment successful", "payment code"
+    // Penanda halaman pembayaran akhir (bukan halaman checkout "Buat Pesanan").
+    // Gunakan kombinasi beberapa penanda agar tidak berhenti pada ringkasan checkout.
+    private val paymentScreenMarkers = listOf(
+        "bayar dalam",
+        "virtual account",
+        "no. rekening",
+        "nomor rekening",
+        "transfer bank",
+        "jatuh tempo",
+        "kode pembayaran",
+        "payment code",
+        "payment due"
     )
 
     private val priceChangedKeywords = listOf(
@@ -305,20 +311,21 @@ class TimesyncAccessibilityService : AccessibilityService() {
 
     private fun detectPaymentScreen(root: AccessibilityNodeInfo?): Boolean {
         if (root == null) return false
-        var matched = false
+        val visibleText = StringBuilder()
         fun walk(node: AccessibilityNodeInfo?, depth: Int) {
-            if (node == null || depth > 12 || matched) return
-            val combined = ((node.text?.toString() ?: "") + " " + (node.contentDescription?.toString() ?: "")).lowercase()
-            if (paymentKeywords.any { combined.contains(it) }) {
-                matched = true
-                return
-            }
+            if (node == null || depth > 16) return
+            node.text?.toString()?.let { visibleText.append(' ').append(it.lowercase()) }
+            node.contentDescription?.toString()?.let { visibleText.append(' ').append(it.lowercase()) }
             for (i in 0 until node.childCount) {
                 walk(node.getChild(i), depth + 1)
             }
         }
         walk(root, 0)
-        return matched
+        val screenText = visibleText.toString()
+        val markerCount = paymentScreenMarkers.count { screenText.contains(it) }
+        // Dua atau lebih penanda khas mengidentifikasi halaman VA/pembayaran.
+        // "Buat Pesanan" atau teks harga saja tidak pernah cukup untuk STOP.
+        return markerCount >= 2
     }
 
     private fun dispatchTap(x: Float, y: Float) {
