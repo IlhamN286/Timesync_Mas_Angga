@@ -23,7 +23,12 @@ object TimeSyncManager {
     var lockedOffsetMs: Long = 0L
         private set
 
+    @Volatile
+    var isSyncReady: Boolean = false
+        private set
+
     fun initializeWithOffset(savedOffsetMs: Long) {
+        isSyncReady = false
         lockedOffsetMs = savedOffsetMs.coerceIn(-60_000L, 60_000L)
         baseElapsedRealtimeMs = SystemClock.elapsedRealtime()
         baseServerEpochMs = System.currentTimeMillis() + lockedOffsetMs
@@ -98,6 +103,7 @@ object TimeSyncManager {
                 throw IllegalStateException("Selisih jam perangkat terlalu besar (${best.offsetMs} ms). Periksa jam dan zona waktu perangkat.")
             }
             lockedOffsetMs = best.offsetMs
+            isSyncReady = true
             baseElapsedRealtimeMs = SystemClock.elapsedRealtime()
             baseServerEpochMs = System.currentTimeMillis() + lockedOffsetMs
             lockedOffsetMs
