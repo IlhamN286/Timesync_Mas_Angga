@@ -356,9 +356,9 @@ class TimesyncAndroidE2ETest {
         )
 
         for (pkg in targetPackages) {
-            val startOffset = testScheduler.currentTime
+            val startOffset = testScheduler.testScheduler.currentTime
             val clock = object : VirtualClockSource {
-                override fun currentMs(): Long = currentTime - startOffset
+                override fun currentMs(): Long = testScheduler.currentTime - startOffset
             }
 
             var currentFg = pkg
@@ -415,7 +415,7 @@ class TimesyncAndroidE2ETest {
     @Test
     fun `stops automatically when UI freezes stale screen or blocking modal appears`() = runTest {
         val virtualClock = object : VirtualClockSource {
-            override fun currentMs(): Long = currentTime
+            override fun currentMs(): Long = testScheduler.currentTime
         }
 
         var lastUiActivityAt = 0L
@@ -468,7 +468,7 @@ class TimesyncAndroidE2ETest {
     @Test
     fun `prewarmer H-5 to H-1 and service WAR plus GOTCHA with real Rect and Looper`() = runTest {
         val virtualClock = object : VirtualClockSource {
-            override fun currentMs(): Long = currentTime
+            override fun currentMs(): Long = testScheduler.currentTime
         }
 
         val targetWibMs = 10_000L
