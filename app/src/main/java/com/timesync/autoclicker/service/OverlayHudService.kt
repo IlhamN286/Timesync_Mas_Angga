@@ -77,7 +77,7 @@ class OverlayHudService : Service() {
 
     override fun onDestroy() {
         handler.removeCallbacks(clockTicker)
-        TimesyncAccessibilityService.instance?.stopAutomation("HUD DITUTUP")
+        // HUD lifecycle is presentation-only. Explicit STOP controls automation.
         removeOverlays()
         super.onDestroy()
     }
