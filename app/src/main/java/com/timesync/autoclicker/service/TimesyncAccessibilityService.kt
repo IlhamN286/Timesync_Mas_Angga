@@ -93,27 +93,26 @@ class TimesyncAccessibilityService : AccessibilityService() {
             return
         }
 
-        // Puzzle guard diprioritaskan agar CAPTCHA menghentikan semua antrean aksi.
+        // Puzzle guard only applies to regular Shopee and only when enabled.
         if (config.puzzleEnabled && isShopeePackage(foregroundPackage)) {
             handlePuzzleMonitoring(root)
             if (!isRunning) return
-
-            // Klik kedua pada koordinat T2 hanya setelah popup perubahan harga
-            // benar-benar terbaca, dan paling banyak satu kali per sesi.
-            if (isShopeeWarFlow(config) &&
-                !t2PopupRetryUsed &&
-                lastT2TapElapsedMs > 0L &&
-                SystemClock.elapsedRealtime() - lastT2TapElapsedMs <= 2_000L &&
-                detectPriceChangedPopup(root)
-            ) {
-                t2PopupRetryUsed = true
-                dispatchTap(config.t2X.toFloat(), config.t2Y.toFloat())
-                currentStatusText = "POPUP HARGA TERDETEKSI • DITUTUP"
-                return
-            }
         }
 
-        if (config.autoStopOnPayment && detectPaymentScreen(root)) {
+        // Close the price-change popup with one T2 retry only after its text is
+        // actually present in the accessibility tree. This is independent of Puzzle.
+        if (isShopeeWarFlow(config) && !t2PopupRetryUsed && lastT2TapElapsedMs > 0L &&
+            SystemClock.elapsedRealtime() - lastT2TapElapsedMs <= 2_000L &&
+            detectPriceChangedPopup(root)
+        ) {
+            t2PopupRetryUsed = true
+            dispatchTap(config.t2X.toFloat(), config.t2Y.toFloat())
+            currentStatusText = "POPUP HARGA TERDETEKSI • T2 DIULANG SEKALI"
+            return
+        }
+
+        // Payment page is always a hard stop. No payment action is automated.
+        if (detectPaymentScreen(root)) {
             triggerVibration(shortPulse = true)
             stopAutomation("AUTO-STOP: HALAMAN PEMBAYARAN")
             return
@@ -122,6 +121,10 @@ class TimesyncAccessibilityService : AccessibilityService() {
 
     fun startWarSession(config: TimesyncConfig) {
         stopAutomation("RESET")
+        if (!TimeSyncManager.isSyncReady) {
+            currentStatusText = "SYNC NTP BMKG TERLEBIH DAHULU"
+            return
+        }
         if (!isConfiguredTargetForeground(config)) {
             currentStatusText = "BUKA ${config.targetApp.displayName} TERLEBIH DAHULU"
             return
@@ -207,7 +210,7 @@ class TimesyncAccessibilityService : AccessibilityService() {
     }
 
     private fun isShopeeWarFlow(config: TimesyncConfig): Boolean =
-        config.targetApp.name == "SHOPEE" && config.puzzleEnabled
+        config.targetApp.name == "SHOPEE"
 
     /**
      * Alur Shopee yang disepakati: T1 satu kali pada detik 00, lalu T2
