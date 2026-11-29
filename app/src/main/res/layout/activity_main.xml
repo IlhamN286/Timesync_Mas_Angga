@@ -36,7 +36,7 @@
                 android:background="@color/surface_elevated"
                 android:paddingHorizontal="10dp"
                 android:paddingVertical="4dp"
-                android:text="WIB • OFFSET +0 ms"
+                android:text="BELUM SINKRON • NTP BMKG"
                 android:textColor="@color/accent_green"
                 android:textSize="12sp"
                 android:textStyle="bold" />
@@ -89,7 +89,7 @@
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
-                        android:text="Offset terkunci: +0 ms (Monotonic)"
+                        android:text="Sinkronkan NTP BMKG sebelum ARM. Pembanding manual: time.is/id/Indonesia."
                         android:textColor="@color/text_secondary"
                         android:textSize="12sp" />
 
@@ -98,7 +98,7 @@
                         style="@style/Widget.Material3.Button.TonalButton"
                         android:layout_width="wrap_content"
                         android:layout_height="40dp"
-                        android:text="Sync WIB"
+                        android:text="Sync NTP BMKG"
                         android:textSize="12sp" />
                 </LinearLayout>
             </LinearLayout>
@@ -226,7 +226,7 @@
                     android:layout_height="wrap_content"
                     android:layout_marginTop="4dp"
                     android:checked="true"
-                    android:text="Auto-Stop otomatis saat masuk halaman Pembayaran / Checkout"
+                    android:text="STOP wajib saat halaman pembayaran terdeteksi (tanpa AutoPay)"
                     android:textColor="@color/text_primary"
                     android:textSize="13sp" />
             </LinearLayout>
