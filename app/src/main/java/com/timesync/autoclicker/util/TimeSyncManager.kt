@@ -82,9 +82,9 @@ object TimeSyncManager {
                     val dateHeader = conn.getHeaderFieldDate("Date", -1L)
                     if (dateHeader > 0L) {
                         // HTTP Date has one-second precision; 500ms estimates the middle of that second.
-                        val estimatedServerAtMidpoint = dateHeader + 500L + ((t1 - t0) / 2L)
-                        val localAtMidpoint = System.currentTimeMillis() - ((t1 - t0) / 2L)
-                        probes += Probe(estimatedServerAtMidpoint - localAtMidpoint, t1 - t0)
+                        val estimatedServerAtResponse = dateHeader + 500L + ((t1 - t0) / 2L)
+                        val localAtResponse = System.currentTimeMillis()
+                        probes += Probe(estimatedServerAtResponse - localAtResponse, t1 - t0)
                     }
                 } finally {
                     conn.disconnect()
