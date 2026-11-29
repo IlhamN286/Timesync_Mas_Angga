@@ -105,8 +105,10 @@ object TimeSyncManager {
             socket.send(DatagramPacket(request, request.size, address, NTP_PORT))
             val response = ByteArray(PACKET_SIZE)
             socket.receive(DatagramPacket(response, response.size))
-            val t4Wall = System.currentTimeMillis()
             val rtt = (SystemClock.elapsedRealtime() - t1Mono).coerceAtLeast(0L)
+            // Derive receive wall time from the monotonic RTT so a device wall-clock
+            // adjustment during the probe cannot corrupt the NTP offset calculation.
+            val t4Wall = t1Wall + rtt
             val mode = response[0].toInt() and 0x7
             val leapIndicator = (response[0].toInt() ushr 6) and 0x3
             val stratum = response[1].toInt() and 0xff
