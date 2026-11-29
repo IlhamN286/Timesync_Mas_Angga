@@ -84,18 +84,18 @@ class MainActivity : AppCompatActivity() {
     private fun setupListeners() {
         binding.btnSyncTime.setOnClickListener {
             binding.btnSyncTime.isEnabled = false
-            binding.btnSyncTime.text = "Syncing..."
+            binding.btnSyncTime.text = "Syncing NTP..."
             lifecycleScope.launch {
-                val res = TimeSyncManager.syncWithTimeIs()
+                val res = TimeSyncManager.syncWithBmkgNtp()
                 binding.btnSyncTime.isEnabled = true
-                binding.btnSyncTime.text = "Sync WIB"
+                binding.btnSyncTime.text = "Sync NTP BMKG"
                 res.onSuccess { offset ->
                     updateOffsetBadges(offset)
                     val updated = collectConfigFromUi().copy(clockOffsetMs = offset)
                     prefsManager.saveConfig(updated)
-                    Toast.makeText(this@MainActivity, "Tersinkron WIB! Offset: ${formatOffset(offset)}", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this@MainActivity, "Waktu tersinkron dari NTP BMKG. Offset: ${formatOffset(offset)}", Toast.LENGTH_SHORT).show()
                 }.onFailure { err ->
-                    Toast.makeText(this@MainActivity, "Gagal sync time.is: ${err.message}", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this@MainActivity, "Gagal sinkronisasi NTP BMKG: ${err.message}", Toast.LENGTH_SHORT).show()
                 }
             }
         }
@@ -203,8 +203,8 @@ class MainActivity : AppCompatActivity() {
 
     private fun updateOffsetBadges(offsetMs: Long) {
         val formatted = formatOffset(offsetMs)
-        binding.tvSyncBadge.text = "WIB • ESTIMASI OFFSET $formatted"
-        binding.tvOffsetDetail.text = "HTTP Date beresolusi detik; offset diteruskan dengan jam monotonic (bukan presisi ms)."
+        binding.tvSyncBadge.text = "BMKG NTP • WIB • OFFSET $formatted"
+        binding.tvOffsetDetail.text = "Sinkronisasi NTP BMKG • Jam internal memakai monotonic clock. Pembanding manual: time.is/id/Indonesia."
     }
 
     private fun formatOffset(offsetMs: Long): String =
