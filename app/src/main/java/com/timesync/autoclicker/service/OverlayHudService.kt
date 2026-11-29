@@ -128,12 +128,20 @@ class OverlayHudService : Service() {
         }
 
         hudView!!.findViewById<Button>(R.id.btnHudArm).setOnClickListener {
+            if (!TimeSyncManager.isSyncReady) {
+                Toast.makeText(this, "Sinkronkan waktu WIB terlebih dahulu dari aplikasi utama.", Toast.LENGTH_LONG).show()
+                return@setOnClickListener
+            }
+            val latestConfig = prefsManager.loadConfig()
+            if (packageManager.getLaunchIntentForPackage(latestConfig.targetApp.packageName) == null) {
+                Toast.makeText(this, "Aplikasi target belum terpasang.", Toast.LENGTH_LONG).show()
+                return@setOnClickListener
+            }
             val engine = TimesyncAccessibilityService.instance
             if (engine == null) {
                 Toast.makeText(this, "Aktifkan Accessibility Service Timesync terlebih dahulu!", Toast.LENGTH_SHORT).show()
                 return@setOnClickListener
             }
-            val latestConfig = prefsManager.loadConfig()
             if (latestConfig.runMode == RunMode.GOTCHA) {
                 engine.startGotchaSession(latestConfig)
             } else {
