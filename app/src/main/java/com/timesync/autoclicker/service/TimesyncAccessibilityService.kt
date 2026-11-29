@@ -281,6 +281,9 @@ class TimesyncAccessibilityService : AccessibilityService() {
     }
 
     private fun runWarClickLoop(config: TimesyncConfig, token: Long) {
+        // Start the stale-UI window when execution begins, not while waiting for
+        // a target time that may be minutes or hours in the future.
+        lastTargetUiEventElapsedMs = SystemClock.elapsedRealtime()
         val intervalMs = config.repeatIntervalMs.coerceAtLeast(80L)
         val warLoop = object : Runnable {
             override fun run() {
