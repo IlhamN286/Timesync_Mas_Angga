@@ -65,33 +65,40 @@ object TimeSyncManager {
 
     suspend fun syncWithTimeIs(): Result<Long> = withContext(Dispatchers.IO) {
         runCatching {
-            val t0 = SystemClock.elapsedRealtime()
-            val url = URL("https://time.is/id/Jakarta")
-            val conn = (url.openConnection() as HttpURLConnection).apply {
-                requestMethod = "HEAD"
-                connectTimeout = 4000
-                readTimeout = 4000
-                setRequestProperty("User-Agent", "Timesync/3.0")
+            data class Probe(val offsetMs: Long, val roundTripMs: Long)
+            val probes = mutableListOf<Probe>()
+            repeat(3) {
+                val t0 = SystemClock.elapsedRealtime()
+                val conn = (URL("https://time.is/id/Jakarta").openConnection() as HttpURLConnection).apply {
+                    requestMethod = "HEAD"
+                    connectTimeout = 4000
+                    readTimeout = 4000
+                    useCaches = false
+                    setRequestProperty("User-Agent", "Timesync/3.0")
+                }
+                try {
+                    conn.connect()
+                    val t1 = SystemClock.elapsedRealtime()
+                    val dateHeader = conn.getHeaderFieldDate("Date", -1L)
+                    if (dateHeader > 0L) {
+                        // HTTP Date has one-second precision; 500ms estimates the middle of that second.
+                        val estimatedServerAtMidpoint = dateHeader + 500L + ((t1 - t0) / 2L)
+                        val localAtMidpoint = System.currentTimeMillis() - ((t1 - t0) / 2L)
+                        probes += Probe(estimatedServerAtMidpoint - localAtMidpoint, t1 - t0)
+                    }
+                } finally {
+                    conn.disconnect()
+                }
             }
-            conn.connect()
-            val t1 = SystemClock.elapsedRealtime()
-            val serverDateHeader = conn.headerFields["Date"]?.firstOrNull()
-                ?: throw IllegalStateException("Header Date tidak ditemukan")
-            conn.disconnect()
-
-            val httpFormat = SimpleDateFormat("EEE, dd MMM yyyy HH:mm:ss z", Locale.US)
-            val parsedServerMs = httpFormat.parse(serverDateHeader)?.time
-                ?: throw IllegalStateException("Gagal parsing waktu server")
-
-            val rttHalf = (t1 - t0) / 2L
-            val estimatedServerNow = parsedServerMs + rttHalf + 500L
-            val localSystemNow = System.currentTimeMillis()
-            val cleanOffset = (estimatedServerNow - localSystemNow).coerceIn(-30_000L, 30_000L)
-
-            lockedOffsetMs = cleanOffset
+            val best = probes.minByOrNull { it.roundTripMs }
+                ?: throw IllegalStateException("Server tidak memberikan header waktu yang valid")
+            if (kotlin.math.abs(best.offsetMs) > 30_000L) {
+                throw IllegalStateException("Selisih jam perangkat terlalu besar (${best.offsetMs} ms). Periksa jam dan zona waktu perangkat.")
+            }
+            lockedOffsetMs = best.offsetMs
             baseElapsedRealtimeMs = SystemClock.elapsedRealtime()
-            baseServerEpochMs = estimatedServerNow
-            cleanOffset
+            baseServerEpochMs = System.currentTimeMillis() + lockedOffsetMs
+            lockedOffsetMs
         }
     }
 }
