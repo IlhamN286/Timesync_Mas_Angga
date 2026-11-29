@@ -196,7 +196,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         binding.tvRunModeInfo.text = if (binding.chipModeGotcha.isChecked) {
-            "Mode Gotcha!: Ritme 180–320 ms + micro-pause otomatis + Auto-Stop batas menit."
+            "Setelah rangkaian WAR selesai, Gotcha berjalan dengan ritme 180–320 ms dan Auto-Stop sesuai batas menit."
         } else {
             "Mode WAR: Tembak tepat di jam target WIB dengan koreksi presisi."
         }
