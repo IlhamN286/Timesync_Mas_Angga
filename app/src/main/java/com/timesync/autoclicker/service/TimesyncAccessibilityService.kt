@@ -14,7 +14,6 @@ import android.os.VibratorManager
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import com.timesync.autoclicker.engine.PuzzleSolverEngine
-import com.timesync.autoclicker.model.RunMode
 import com.timesync.autoclicker.model.TimesyncConfig
 import com.timesync.autoclicker.util.PrefsManager
 import com.timesync.autoclicker.util.TimeSyncManager
@@ -42,6 +41,7 @@ class TimesyncAccessibilityService : AccessibilityService() {
     private var lastPuzzleAttemptMs: Long = 0L
     private var gotchaDeadlineElapsedMs: Long = 0L
     @Volatile private var activeTargetPackage: String? = null
+    @Volatile private var activeConfig: TimesyncConfig? = null
 
     private val paymentKeywords = listOf(
         "metode pembayaran", "buat pesanan", "bayar sekarang",
@@ -66,7 +66,7 @@ class TimesyncAccessibilityService : AccessibilityService() {
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (!isRunning) return
-        val config = PrefsManager(this).loadConfig()
+        val config = activeConfig ?: return
         val root = rootInActiveWindow ?: run {
             stopAutomation("AUTO-STOP: JENDELA TARGET TIDAK TERSEDIA")
             return
@@ -97,6 +97,7 @@ class TimesyncAccessibilityService : AccessibilityService() {
             return
         }
         activeTargetPackage = config.targetApp.packageName
+        activeConfig = config
         activeSessionToken = SystemClock.elapsedRealtime()
         isRunning = true
         puzzleAttempts = 0
@@ -290,6 +291,7 @@ class TimesyncAccessibilityService : AccessibilityService() {
     fun stopAutomation(reason: String = "STOPPED") {
         isRunning = false
         activeTargetPackage = null
+        activeConfig = null
         activeSessionToken = -1L
         handler.removeCallbacksAndMessages(null)
         currentStatusText = reason
