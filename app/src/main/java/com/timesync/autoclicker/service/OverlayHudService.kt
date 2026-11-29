@@ -43,7 +43,7 @@ class OverlayHudService : Service() {
             hudView?.findViewById<TextView>(R.id.tvHudClock)?.text = TimeSyncManager.formatWib()
             hudView?.findViewById<TextView>(R.id.tvHudStatus)?.text =
                 TimesyncAccessibilityService.currentStatusText
-            handler.postDelayed(this, 100L)
+            handler.postDelayed(this, 50L)
         }
     }
 
