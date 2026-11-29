@@ -33,6 +33,10 @@ class TimesyncAccessibilityService : AccessibilityService() {
         @Volatile
         var currentStatusText: String = "IDLE"
             private set
+
+        fun publishExternalStatus(message: String) {
+            currentStatusText = message
+        }
     }
 
     private val handler = Handler(Looper.getMainLooper())
