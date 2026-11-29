@@ -82,7 +82,11 @@ class OverlayHudService : Service() {
 
     override fun onDestroy() {
         handler.removeCallbacks(clockTicker)
-        // HUD lifecycle is presentation-only. Explicit STOP controls automation.
+        // Hiding uses GONE and keeps this service alive. If the service is actually
+        // destroyed, stop automation so no invisible WAR/GOTCHA can continue.
+        if (TimesyncAccessibilityService.isRunning) {
+            TimesyncAccessibilityService.instance?.stopAutomation("HUD DITUTUP • OTOMASI DIHENTIKAN")
+        }
         removeOverlays()
         super.onDestroy()
     }
@@ -168,6 +172,7 @@ class OverlayHudService : Service() {
         }
 
         hudView!!.findViewById<Button>(R.id.btnHudClose).setOnClickListener {
+            TimesyncAccessibilityService.instance?.stopAutomation("HUD DITUTUP • OTOMASI DIHENTIKAN")
             stopSelf()
         }
 
