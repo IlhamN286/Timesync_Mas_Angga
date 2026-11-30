@@ -106,13 +106,18 @@ object TimeSyncManager {
                     probes += queryNtp(respondingHosts[retryIndex % respondingHosts.size])
                 }
             }
-            val samples = probes.mapNotNull { it.sample }
-                .filter { it.roundTripMs in 0L..MAX_ACCEPTED_RTT_MS }
-            if (samples.size < 2) {
+            val validProbes = probes.filter { probe ->
+                probe.sample?.roundTripMs in 0L..MAX_ACCEPTED_RTT_MS
+            }
+            val samples = validProbes.mapNotNull { it.sample }
+            val distinctHosts = validProbes.map { it.host }.distinct().size
+            if (samples.size < 3 || distinctHosts < 2) {
                 val details = probes.filter { it.sample == null }
                     .joinToString("; ") { "${it.host}: ${it.error ?: "tidak merespons"}" }
                 throw IllegalStateException(
-                    "Hanya ${samples.size}/3 sampel NTP BMKG yang valid. ${details.ifBlank { "Respons terlalu lambat atau tidak konsisten." }}"
+                    "Sinkronisasi membutuhkan minimal 3 sampel valid dari 2 host NTP. " +
+                        "Diperoleh ${samples.size} sampel dari ${distinctHosts} host. " +
+                        details.ifBlank { "Respons terlalu lambat atau tidak konsisten." }
                 )
             }
             val offsets = samples.map { it.offsetMs }.sorted()
@@ -148,7 +153,13 @@ object TimeSyncManager {
                 writeTimestamp(request, 40, t1Wall)
                 socket.send(DatagramPacket(request, request.size, address, NTP_PORT))
                 val response = ByteArray(PACKET_SIZE)
-                socket.receive(DatagramPacket(response, response.size))
+                val responsePacket = DatagramPacket(response, response.size)
+                socket.receive(responsePacket)
+                require(responsePacket.length >= PACKET_SIZE) { "Paket NTP tidak lengkap dari $host" }
+                // RFC 5905: server must echo the client's transmit timestamp as its originate timestamp.
+                require((0 until 8).all { response[24 + it] == request[40 + it] }) {
+                    "Originate timestamp tidak cocok dari $host"
+                }
                 val rtt = (SystemClock.elapsedRealtime() - t1Mono).coerceAtLeast(0L)
                 // Derive receive wall time from monotonic RTT to avoid wall-clock jumps.
                 val t4Wall = t1Wall + rtt

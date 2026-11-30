@@ -28,6 +28,7 @@ import com.timesync.autoclicker.R
 import com.timesync.autoclicker.model.RunMode
 import com.timesync.autoclicker.util.PrefsManager
 import com.timesync.autoclicker.util.TimeSyncManager
+import com.timesync.autoclicker.util.TimesyncConfigValidator
 
 class OverlayHudService : Service() {
 
@@ -63,6 +64,9 @@ class OverlayHudService : Service() {
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int =
+        START_NOT_STICKY
 
     override fun onCreate() {
         super.onCreate()
@@ -156,7 +160,14 @@ class OverlayHudService : Service() {
                 return@setOnClickListener
             }
             if (engine == null) {
-                Toast.makeText(this, "Aktifkan Accessibility Service Timesync terlebih dahulu!", Toast.LENGTH_LONG).show()
+                TimesyncAccessibilityService.publishExternalStatus(
+                    "START DITOLAK • ACCESSIBILITY SERVICE BELUM TERHUBUNG"
+                )
+                Toast.makeText(
+                    this,
+                    "Aktifkan Accessibility Service Timesync terlebih dahulu!",
+                    Toast.LENGTH_LONG
+                ).show()
                 return@setOnClickListener
             }
             val latestConfig = prefsManager.loadConfig()
@@ -167,15 +178,36 @@ class OverlayHudService : Service() {
                 return@setOnClickListener
             }
             if (packageManager.getLaunchIntentForPackage(latestConfig.targetApp.packageName) == null) {
+                TimesyncAccessibilityService.publishExternalStatus("START DITOLAK • APLIKASI TARGET TIDAK TERPASANG")
                 Toast.makeText(this, "Aplikasi target belum terpasang.", Toast.LENGTH_LONG).show()
                 return@setOnClickListener
             }
             if (latestConfig.runMode == RunMode.GOTCHA && latestConfig.targetApp.name != "SHOPEE") {
+                TimesyncAccessibilityService.publishExternalStatus("START DITOLAK • GOTCHA HANYA UNTUK SHOPEE")
                 Toast.makeText(this, "Gotcha setelah WAR saat ini hanya didukung untuk alur Shopee T1/T2.", Toast.LENGTH_LONG).show()
                 return@setOnClickListener
             }
-            engine.startWarSession(latestConfig.copy(runMode = RunMode.WAR),
-                startGotchaAfterWar = latestConfig.runMode == RunMode.GOTCHA)
+            val startGotchaAfterWar = latestConfig.runMode == RunMode.GOTCHA
+            val validationError = TimesyncConfigValidator.validate(
+                latestConfig.copy(runMode = RunMode.WAR),
+                startGotchaAfterWar
+            )
+            if (validationError != null) {
+                TimesyncAccessibilityService.publishExternalStatus("START DITOLAK • $validationError")
+                Toast.makeText(this, validationError, Toast.LENGTH_LONG).show()
+                return@setOnClickListener
+            }
+            val started = engine.startWarSession(
+                latestConfig.copy(runMode = RunMode.WAR),
+                startGotchaAfterWar = startGotchaAfterWar
+            )
+            if (!started) {
+                Toast.makeText(
+                    this,
+                    TimesyncAccessibilityService.currentStatusText,
+                    Toast.LENGTH_LONG
+                ).show()
+            }
         }
 
         hudView!!.findViewById<Button>(R.id.btnHudClose).setOnClickListener {

@@ -8,6 +8,7 @@ import com.timesync.autoclicker.model.TargetApp
 import com.timesync.autoclicker.model.TimesyncConfig
 import com.timesync.autoclicker.util.PrefsManager
 import com.timesync.autoclicker.util.TimeSyncManager
+import com.timesync.autoclicker.util.TimesyncConfigValidator
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -108,6 +109,36 @@ class TimesyncCoreTest {
         assertEquals(expected.gotchaMaxMinutes, actual.gotchaMaxMinutes)
         assertTrue(actual.puzzleEnabled)
         assertTrue(actual.autoStopOnPayment)
+    }
+
+
+    @Test
+    fun `config validator accepts a valid WAR configuration`() {
+        val config = TimesyncConfig(
+            targetApp = TargetApp.SHOPEE,
+            targetTimeText = "19:30:05:125",
+            t1ToT2DelayMs = 120L,
+            repeatIntervalMs = 180L,
+            gotchaMaxMinutes = 10
+        )
+        assertEquals(null, TimesyncConfigValidator.validate(config))
+    }
+
+    @Test
+    fun `config validator rejects invalid timing values before ARM`() {
+        val config = TimesyncConfig(
+            targetTimeText = "25:30:05:125",
+            t1ToT2DelayMs = 5L,
+            repeatIntervalMs = 20L,
+            gotchaMaxMinutes = 90
+        )
+        assertTrue(TimesyncConfigValidator.validate(config) != null)
+    }
+
+    @Test
+    fun `combined WAR and GOTCHA is limited to regular Shopee`() {
+        val config = TimesyncConfig(targetApp = TargetApp.TOKOPEDIA)
+        assertTrue(TimesyncConfigValidator.validate(config, startGotchaAfterWar = true) != null)
     }
 
     @Test
