@@ -1,5 +1,6 @@
 package com.timesync.autoclicker
 
+import android.content.ComponentName
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
@@ -17,6 +18,7 @@ import com.timesync.autoclicker.service.OverlayHudService
 import com.timesync.autoclicker.service.TimesyncAccessibilityService
 import com.timesync.autoclicker.util.PrefsManager
 import com.timesync.autoclicker.util.TimeSyncManager
+import com.timesync.autoclicker.util.TimesyncConfigValidator
 import kotlinx.coroutines.launch
 
 class MainActivity : AppCompatActivity() {
@@ -49,6 +51,8 @@ class MainActivity : AppCompatActivity() {
         super.onResume()
         uiHandler.post(clockUpdater)
         refreshCoordinateLabel()
+        refreshServiceStatus()
+        updateOffsetBadges(TimeSyncManager.lockedOffsetMs)
     }
 
     override fun onPause() {
@@ -87,18 +91,28 @@ class MainActivity : AppCompatActivity() {
             binding.btnSyncTime.isEnabled = false
             binding.btnSyncTime.text = "Syncing NTP..."
             lifecycleScope.launch {
-                val res = TimeSyncManager.syncWithBmkgNtp()
-                binding.btnSyncTime.isEnabled = true
-                binding.btnSyncTime.text = "Sync NTP BMKG"
-                res.onSuccess { offset ->
-                    updateOffsetBadges(offset)
-                    val updated = collectConfigFromUi().copy(clockOffsetMs = offset)
-                    prefsManager.saveConfig(updated)
-                    Toast.makeText(this@MainActivity, "Waktu tersinkron dari NTP BMKG. Offset: ${formatOffset(offset)}", Toast.LENGTH_SHORT).show()
-                }.onFailure { err ->
+                try {
+                    val res = TimeSyncManager.syncWithBmkgNtp()
+                    res.onSuccess { offset ->
+                        updateOffsetBadges(offset)
+                        prefsManager.saveConfig(collectConfigFromUi().copy(clockOffsetMs = offset))
+                        Toast.makeText(
+                            this@MainActivity,
+                            "Waktu tersinkron dari NTP BMKG. Offset: ${formatOffset(offset)}",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }.onFailure { err ->
+                        binding.tvSyncBadge.text = "SYNC GAGAL • NTP BMKG"
+                        binding.tvOffsetDetail.text = err.message ?: "Server NTP BMKG tidak dapat dijangkau."
+                        Toast.makeText(this@MainActivity, "Gagal sinkronisasi: ${err.message}", Toast.LENGTH_LONG).show()
+                    }
+                } catch (error: Exception) {
                     binding.tvSyncBadge.text = "SYNC GAGAL • NTP BMKG"
-                    binding.tvOffsetDetail.text = err.message ?: "Server NTP BMKG tidak dapat dijangkau."
-                    Toast.makeText(this@MainActivity, "Gagal sinkronisasi: ${err.message}", Toast.LENGTH_LONG).show()
+                    binding.tvOffsetDetail.text = error.message ?: error.javaClass.simpleName
+                    Toast.makeText(this@MainActivity, "Sinkronisasi gagal: ${error.message}", Toast.LENGTH_LONG).show()
+                } finally {
+                    binding.btnSyncTime.isEnabled = true
+                    binding.btnSyncTime.text = "Sync NTP BMKG"
                 }
             }
         }
@@ -144,23 +158,75 @@ class MainActivity : AppCompatActivity() {
                 Toast.makeText(this, "Izinkan Overlay terlebih dahulu!", Toast.LENGTH_SHORT).show()
                 return@setOnClickListener
             }
+            val rawValidation = validateRawInputFields()
+            if (rawValidation != null) {
+                Toast.makeText(this, rawValidation, Toast.LENGTH_LONG).show()
+                return@setOnClickListener
+            }
             val config = collectConfigFromUi()
-            if (!config.targetTimeText.matches(Regex("\\d{2}:\\d{2}:\\d{2}:\\d{3}"))) {
-                Toast.makeText(this, "Format jam harus HH:mm:ss:SSS", Toast.LENGTH_SHORT).show()
+            val validationError = TimesyncConfigValidator.validate(config)
+            if (validationError != null) {
+                Toast.makeText(this, validationError, Toast.LENGTH_LONG).show()
+                return@setOnClickListener
+            }
+            if (packageManager.getLaunchIntentForPackage(config.targetApp.packageName) == null) {
+                Toast.makeText(this, "Aplikasi target belum terpasang.", Toast.LENGTH_LONG).show()
                 return@setOnClickListener
             }
             prefsManager.saveConfig(config)
             refreshCoordinateLabel()
 
-            val serviceIntent = Intent(this, OverlayHudService::class.java)
-            startForegroundService(serviceIntent)
-            Toast.makeText(this, "Floating HUD & Marker T1/T2 aktif", Toast.LENGTH_SHORT).show()
+            try {
+                startForegroundService(Intent(this, OverlayHudService::class.java))
+                Toast.makeText(this, "Floating HUD & Marker T1/T2 aktif", Toast.LENGTH_SHORT).show()
+            } catch (error: Exception) {
+                Toast.makeText(
+                    this,
+                    "HUD gagal dijalankan: ${error.message ?: error.javaClass.simpleName}",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
         }
 
         binding.btnEmergencyStopMain.setOnClickListener {
             TimesyncAccessibilityService.instance?.stopAutomation("STOP DARI MAIN UI")
             stopService(Intent(this, OverlayHudService::class.java))
             Toast.makeText(this, "Semua otomatisasi dihentikan & overlay ditutup", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun validateRawInputFields(): String? {
+        if (binding.etTargetTime.text?.toString()?.trim().isNullOrEmpty()) {
+            return "Jam target wajib diisi."
+        }
+        if (binding.etT1Correction.text?.toString()?.toLongOrNull() == null) {
+            return "Koreksi T1 harus berupa angka milidetik."
+        }
+        val delay = binding.etT1ToT2Delay.text?.toString()?.toLongOrNull()
+            ?: return "Jeda T1 ke T2 harus berupa angka."
+        if (delay !in 30L..900L) return "Jeda T1 ke T2 harus 30–900 ms."
+        val interval = binding.etRepeatInterval.text?.toString()?.toLongOrNull()
+            ?: return "Interval WAR harus berupa angka."
+        if (interval !in 80L..2_000L) return "Interval WAR harus 80–2.000 ms."
+        val gotcha = binding.etGotchaMinutes.text?.toString()?.toIntOrNull()
+            ?: return "Durasi GOTCHA harus berupa angka."
+        if (gotcha !in 1..60) return "Durasi GOTCHA harus 1–60 menit."
+        return null
+    }
+
+    private fun refreshServiceStatus() {
+        val enabledServices = Settings.Secure.getString(
+            contentResolver,
+            Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
+        ).orEmpty()
+        val component = ComponentName(this, TimesyncAccessibilityService::class.java).flattenToString()
+        val enabled = enabledServices.split(':').any { it.equals(component, ignoreCase = true) }
+        binding.tvServiceStatus.text = if (enabled && TimesyncAccessibilityService.instance != null) {
+            "ACCESSIBILITY AKTIF • ENGINE TERHUBUNG"
+        } else if (enabled) {
+            "ACCESSIBILITY AKTIF DI SETELAN • MENUNGGU KONEKSI ENGINE"
+        } else {
+            "ACCESSIBILITY BELUM AKTIF • START AKAN DITOLAK"
         }
     }
 
