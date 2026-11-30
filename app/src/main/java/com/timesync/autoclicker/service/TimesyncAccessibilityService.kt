@@ -453,7 +453,7 @@ class TimesyncAccessibilityService : AccessibilityService() {
         val gesture = GestureDescription.Builder()
             .addStroke(GestureDescription.StrokeDescription(path, 0L, durationMs))
             .build()
-        val callback = object : GestureDescription.GestureResultCallback() {
+        val callback = object : AccessibilityService.GestureResultCallback() {
             override fun onCompleted(gestureDescription: GestureDescription) {
                 if (isRunning && token == activeSessionToken) recordGestureDispatch(true)
             }
