@@ -17,6 +17,7 @@ import com.timesync.autoclicker.engine.PuzzleSolverEngine
 import com.timesync.autoclicker.model.TimesyncConfig
 import com.timesync.autoclicker.util.PrefsManager
 import com.timesync.autoclicker.util.TimeSyncManager
+import com.timesync.autoclicker.util.TimesyncConfigValidator
 import kotlin.random.Random
 
 class TimesyncAccessibilityService : AccessibilityService() {
@@ -101,55 +102,58 @@ class TimesyncAccessibilityService : AccessibilityService() {
             stopAutomation("AUTO-STOP: JENDELA TARGET TIDAK TERSEDIA")
             return
         }
-        val foregroundPackage = root.packageName?.toString()
-        if (foregroundPackage != activeTargetPackage) {
-            stopAutomation("AUTO-STOP: APLIKASI TARGET BERUBAH")
-            return
-        }
+        try {
+            val foregroundPackage = root.packageName?.toString()
+            if (foregroundPackage != activeTargetPackage) {
+                stopAutomation("AUTO-STOP: APLIKASI TARGET BERUBAH")
+                return
+            }
 
-        // Puzzle guard only applies to regular Shopee and only when enabled.
-        if (config.puzzleEnabled && isShopeePackage(foregroundPackage)) {
-            handlePuzzleMonitoring(root)
-            if (!isRunning) return
-        }
+            if (config.puzzleEnabled && isShopeePackage(foregroundPackage)) {
+                handlePuzzleMonitoring(root)
+                if (!isRunning) return
+            }
 
-        // Payment page is always a hard stop. No payment action is automated.
-        if (detectPaymentScreen(root)) {
-            triggerVibration(shortPulse = true)
-            stopAutomation("AUTO-STOP: HALAMAN PEMBAYARAN")
-            return
-        }
+            if (detectPaymentScreen(root)) {
+                triggerVibration(shortPulse = true)
+                stopAutomation("AUTO-STOP: HALAMAN PEMBAYARAN")
+                return
+            }
 
-        // Close the price-change popup with one T2 retry only after its text is
-        // actually present in the accessibility tree. This is independent of Puzzle.
-        if (isShopeeWarFlow(config) && !t2PopupRetryUsed && lastT2TapElapsedMs > 0L &&
-            SystemClock.elapsedRealtime() - lastT2TapElapsedMs <= 2_000L &&
-            detectPriceChangedPopup(root)
-        ) {
-            t2PopupRetryUsed = true
-            dispatchTap(config.t2X.toFloat(), config.t2Y.toFloat())
-            currentStatusText = "POPUP HARGA TERDETEKSI • T2 DIULANG SEKALI"
-            return
+            if (isShopeeWarFlow(config) && !t2PopupRetryUsed && lastT2TapElapsedMs > 0L &&
+                SystemClock.elapsedRealtime() - lastT2TapElapsedMs <= 2_000L &&
+                detectPriceChangedPopup(root)
+            ) {
+                t2PopupRetryUsed = true
+                dispatchTap(config.t2X.toFloat(), config.t2Y.toFloat())
+                currentStatusText = "POPUP HARGA TERDETEKSI • T2 DIULANG SEKALI"
+            }
+        } finally {
+            root.recycle()
         }
 
 
     }
 
-    fun startWarSession(config: TimesyncConfig, startGotchaAfterWar: Boolean = false) {
-        stopAutomation("RESET")
+    fun startWarSession(config: TimesyncConfig, startGotchaAfterWar: Boolean = false): Boolean {
+        stopAutomation("VALIDASI START")
+        TimesyncConfigValidator.validate(config, startGotchaAfterWar)?.let {
+            currentStatusText = "START DITOLAK • $it"
+            return false
+        }
         if (!TimeSyncManager.isSyncReady) {
-            currentStatusText = "SYNC NTP BMKG TERLEBIH DAHULU"
-            return
+            currentStatusText = "START DITOLAK • SINKRONISASI NTP KEDALUWARSA / BELUM ADA"
+            return false
         }
         if (!isConfiguredTargetForeground(config)) {
-            currentStatusText = "BUKA ${config.targetApp.displayName} TERLEBIH DAHULU"
-            return
+            currentStatusText = "START DITOLAK • BUKA ${config.targetApp.displayName} TERLEBIH DAHULU"
+            return false
         }
         val targetEpochMs = try {
             TimeSyncManager.computeTargetEpochMs(config.targetTimeText, config.t1CorrectionMs)
         } catch (error: IllegalArgumentException) {
-            currentStatusText = error.message ?: "FORMAT JAM TIDAK VALID"
-            return
+            currentStatusText = "START DITOLAK • ${error.message ?: "FORMAT JAM TIDAK VALID"}"
+            return false
         }
 
         activeTargetPackage = config.targetApp.packageName
@@ -183,13 +187,18 @@ class TimesyncAccessibilityService : AccessibilityService() {
             }
             handler.post(scheduler)
         }
+        return true
     }
 
-    fun startGotchaSession(config: TimesyncConfig) {
-        stopAutomation("RESET")
+    fun startGotchaSession(config: TimesyncConfig): Boolean {
+        stopAutomation("VALIDASI GOTCHA")
+        TimesyncConfigValidator.validate(config)?.let {
+            currentStatusText = "GOTCHA DITOLAK • $it"
+            return false
+        }
         if (!isConfiguredTargetForeground(config)) {
-            currentStatusText = "BUKA ${config.targetApp.displayName} TERLEBIH DAHULU"
-            return
+            currentStatusText = "GOTCHA DITOLAK • BUKA ${config.targetApp.displayName} TERLEBIH DAHULU"
+            return false
         }
         activeTargetPackage = config.targetApp.packageName
         activeConfig = config
@@ -225,6 +234,7 @@ class TimesyncAccessibilityService : AccessibilityService() {
             }
         }
         handler.post(gotchaLoop)
+        return true
     }
 
     private fun isShopeeWarFlow(config: TimesyncConfig): Boolean =
@@ -386,29 +396,33 @@ class TimesyncAccessibilityService : AccessibilityService() {
             stopAutomation("AUTO-STOP: JENDELA TARGET TIDAK TERSEDIA")
             return false
         }
-        val foregroundPackage = root.packageName?.toString()
-        if (foregroundPackage != activeTargetPackage) {
-            stopAutomation("AUTO-STOP: APLIKASI TARGET BERUBAH")
-            return false
+        try {
+            val foregroundPackage = root.packageName?.toString()
+            if (foregroundPackage != activeTargetPackage) {
+                stopAutomation("AUTO-STOP: APLIKASI TARGET BERUBAH")
+                return false
+            }
+            if (detectPaymentScreen(root)) {
+                triggerVibration(shortPulse = true)
+                stopAutomation("AUTO-STOP: HALAMAN PEMBAYARAN")
+                return false
+            }
+            if (config.puzzleEnabled && isShopeePackage(foregroundPackage) &&
+                PuzzleSolverEngine.scanWindowForPuzzle(
+                    rootNode = root,
+                    fallbackStartX = 0f,
+                    fallbackEndX = 0f,
+                    fallbackY = 0f
+                ).detected
+            ) {
+                triggerVibration(shortPulse = false)
+                stopAutomation("PUZZLE SHOPEE TERDETEKSI - STOP TOTAL")
+                return false
+            }
+            return true
+        } finally {
+            root.recycle()
         }
-        if (detectPaymentScreen(root)) {
-            triggerVibration(shortPulse = true)
-            stopAutomation("AUTO-STOP: HALAMAN PEMBAYARAN")
-            return false
-        }
-        if (config.puzzleEnabled && isShopeePackage(foregroundPackage) &&
-            PuzzleSolverEngine.scanWindowForPuzzle(
-                rootNode = root,
-                fallbackStartX = 0f,
-                fallbackEndX = 0f,
-                fallbackY = 0f
-            ).detected
-        ) {
-            triggerVibration(shortPulse = false)
-            stopAutomation("PUZZLE SHOPEE TERDETEKSI - STOP TOTAL")
-            return false
-        }
-        return true
     }
 
     private fun recordGestureDispatch(accepted: Boolean) {
@@ -426,25 +440,50 @@ class TimesyncAccessibilityService : AccessibilityService() {
     private fun dispatchTap(x: Float, y: Float) {
         if (!guardBeforeGesture()) return
         val path = Path().apply { moveTo(x, y) }
-        val stroke = GestureDescription.StrokeDescription(path, 0L, 18L)
-        val gesture = GestureDescription.Builder().addStroke(stroke).build()
-        recordGestureDispatch(dispatchGesture(gesture, null, null))
+        dispatchPath(path, 18L)
     }
 
     private fun dispatchSwipePath(path: Path, durationMs: Long) {
         if (!guardBeforeGesture()) return
-        val stroke = GestureDescription.StrokeDescription(path, 0L, durationMs)
-        val gesture = GestureDescription.Builder().addStroke(stroke).build()
-        recordGestureDispatch(dispatchGesture(gesture, null, null))
+        dispatchPath(path, durationMs)
     }
 
-    private fun isConfiguredTargetForeground(config: TimesyncConfig): Boolean =
-        rootInActiveWindow?.packageName?.toString() == config.targetApp.packageName
+    private fun dispatchPath(path: Path, durationMs: Long) {
+        val token = activeSessionToken
+        val gesture = GestureDescription.Builder()
+            .addStroke(GestureDescription.StrokeDescription(path, 0L, durationMs))
+            .build()
+        val callback = object : GestureDescription.GestureResultCallback() {
+            override fun onCompleted(gestureDescription: GestureDescription) {
+                if (isRunning && token == activeSessionToken) recordGestureDispatch(true)
+            }
+
+            override fun onCancelled(gestureDescription: GestureDescription) {
+                if (isRunning && token == activeSessionToken) recordGestureDispatch(false)
+            }
+        }
+        val accepted = dispatchGesture(gesture, callback, handler)
+        if (!accepted) recordGestureDispatch(false)
+    }
+
+    private fun isConfiguredTargetForeground(config: TimesyncConfig): Boolean {
+        val root = rootInActiveWindow ?: return false
+        return try {
+            root.packageName?.toString() == config.targetApp.packageName
+        } finally {
+            root.recycle()
+        }
+    }
 
     private fun isTargetStillForeground(): Boolean {
         if (!isRunning) return false
         val expected = activeTargetPackage
-        val actual = rootInActiveWindow?.packageName?.toString()
+        val root = rootInActiveWindow
+        val actual = try {
+            root?.packageName?.toString()
+        } finally {
+            root?.recycle()
+        }
         if (expected == null || actual != expected) {
             stopAutomation("AUTO-STOP: APLIKASI TARGET BERUBAH")
             return false
