@@ -160,7 +160,14 @@ class OverlayHudService : Service() {
                 return@setOnClickListener
             }
             if (engine == null) {
-                Toast.makeText(this, "Aktifkan Accessibility Service Timesync terlebih dahulu!", Toast.LENGTH_LONG).show()
+                TimesyncAccessibilityService.publishExternalStatus(
+                    "START DITOLAK • ACCESSIBILITY SERVICE BELUM TERHUBUNG"
+                )
+                Toast.makeText(
+                    this,
+                    "Aktifkan Accessibility Service Timesync terlebih dahulu!",
+                    Toast.LENGTH_LONG
+                ).show()
                 return@setOnClickListener
             }
             val latestConfig = prefsManager.loadConfig()
