@@ -178,10 +178,12 @@ class OverlayHudService : Service() {
                 return@setOnClickListener
             }
             if (packageManager.getLaunchIntentForPackage(latestConfig.targetApp.packageName) == null) {
+                TimesyncAccessibilityService.publishExternalStatus("START DITOLAK • APLIKASI TARGET TIDAK TERPASANG")
                 Toast.makeText(this, "Aplikasi target belum terpasang.", Toast.LENGTH_LONG).show()
                 return@setOnClickListener
             }
             if (latestConfig.runMode == RunMode.GOTCHA && latestConfig.targetApp.name != "SHOPEE") {
+                TimesyncAccessibilityService.publishExternalStatus("START DITOLAK • GOTCHA HANYA UNTUK SHOPEE")
                 Toast.makeText(this, "Gotcha setelah WAR saat ini hanya didukung untuk alur Shopee T1/T2.", Toast.LENGTH_LONG).show()
                 return@setOnClickListener
             }
