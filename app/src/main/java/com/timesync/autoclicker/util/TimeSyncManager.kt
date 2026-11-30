@@ -91,14 +91,28 @@ object TimeSyncManager {
 
     suspend fun syncWithBmkgNtp(): Result<Long> = withContext(Dispatchers.IO) {
         runCatching {
-            val probes = ntpHosts.map { queryNtp(it) }
+            // BMKG documents these names as its NTP service addresses; they are not
+            // guaranteed to be independent clocks or independently reachable networks.
+            // Probe all names once, then retry a responding host to obtain repeat samples.
+            val probes = ntpHosts.map { queryNtp(it) }.toMutableList()
+            val respondingHosts = probes.filter { probe ->
+                probe.sample?.roundTripMs in 0L..MAX_ACCEPTED_RTT_MS
+            }.map { it.host }.distinct()
+            repeat(2) { retryIndex ->
+                val validCount = probes.count { probe ->
+                    probe.sample?.roundTripMs in 0L..MAX_ACCEPTED_RTT_MS
+                }
+                if (validCount < 3 && respondingHosts.isNotEmpty()) {
+                    probes += queryNtp(respondingHosts[retryIndex % respondingHosts.size])
+                }
+            }
             val samples = probes.mapNotNull { it.sample }
                 .filter { it.roundTripMs in 0L..MAX_ACCEPTED_RTT_MS }
             if (samples.size < 2) {
                 val details = probes.filter { it.sample == null }
                     .joinToString("; ") { "${it.host}: ${it.error ?: "tidak merespons"}" }
                 throw IllegalStateException(
-                    "Hanya ${samples.size}/3 server NTP BMKG yang lolos. ${details.ifBlank { "Respons terlalu lambat." }}"
+                    "Hanya ${samples.size}/3 sampel NTP BMKG yang valid. ${details.ifBlank { "Respons terlalu lambat atau tidak konsisten." }}"
                 )
             }
             val offsets = samples.map { it.offsetMs }.sorted()
