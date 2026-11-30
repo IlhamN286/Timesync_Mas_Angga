@@ -6,6 +6,9 @@ on:
       - main
       - v3-complete
       - 'work/**'
+  pull_request:
+    branches:
+      - main
   workflow_dispatch:
 
 permissions:
