@@ -49,10 +49,15 @@ class OverlayHudService : Service() {
             hudView?.findViewById<TextView>(R.id.tvHudClock)?.text = TimeSyncManager.formatWib()
             hudView?.findViewById<TextView>(R.id.tvHudStatus)?.text =
                 TimesyncAccessibilityService.currentStatusText
+            val running = TimesyncAccessibilityService.isRunning
             hudView?.findViewById<Button>(R.id.btnHudStartStop)?.text =
-                if (TimesyncAccessibilityService.isRunning) "STOP" else "START"
+                if (running) "STOP" else "START"
+            // Match the reference behavior: once WAR starts, hide the target-time
+            // editor so the HUD only shows the live clock and STOP control.
+            hudView?.findViewById<Button>(R.id.btnHudTimeAdjust)?.visibility =
+                if (running) View.GONE else View.VISIBLE
             hudView?.findViewById<android.widget.Switch>(R.id.switchHudGotcha)?.isEnabled =
-                !TimesyncAccessibilityService.isRunning
+                !running
             handler.postDelayed(this, 100L)
         }
     }
