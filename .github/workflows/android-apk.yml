@@ -3,7 +3,9 @@ name: Build Timesync v3 APK and Tests
 on:
   push:
     branches:
+      - main
       - v3-complete
+      - 'work/**'
   workflow_dispatch:
 
 permissions:
@@ -12,6 +14,7 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - name: Checkout source
         uses: actions/checkout@v4
@@ -35,8 +38,8 @@ jobs:
       - name: Install Android SDK packages
         run: sdkmanager "platform-tools" "platforms;android-34" "build-tools;34.0.0"
 
-      - name: Run unit tests
-        run: gradle --no-daemon testDebugUnitTest
+      - name: Run unit tests and Android lint
+        run: gradle --no-daemon testDebugUnitTest lintDebug
 
       - name: Upload unit test reports
         if: always()
@@ -50,7 +53,9 @@ jobs:
           retention-days: 7
 
       - name: Build debug APK
-        run: gradle --no-daemon assembleDebug
+        run: |
+          gradle --no-daemon assembleDebug
+          test -s app/build/outputs/apk/debug/app-debug.apk
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
